@@ -3,36 +3,48 @@ import Taro from '@tarojs/taro'
 import { useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Shield, User, Lock } from 'lucide-react-taro'
+import { Shield, Smartphone } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 export default function Login() {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [isRegister, setIsRegister] = useState(false)
 
-  const handleLogin = async () => {
-    if (!username || !password) {
-      Taro.showToast({ title: '请输入用户名和密码', icon: 'none' })
-      return
-    }
-
+  // 微信一键登录
+  const handleWechatLogin = async () => {
     setLoading(true)
     try {
+      // 1. 获取微信登录凭证
+      const loginRes = await Taro.login()
+      console.log('Taro.login result:', loginRes)
+      
+      if (!loginRes.code) {
+        Taro.showToast({ title: '微信登录失败', icon: 'none' })
+        setLoading(false)
+        return
+      }
+
+      // 2. 发送 code 到后端换取 openid 和用户信息
       const res = await Network.request({
-        url: '/api/auth/login',
+        url: '/api/auth/wechat-login',
         method: 'POST',
-        data: { username, password }
+        data: { code: loginRes.code }
       })
-      console.log('Login response:', res.data)
+      console.log('Wechat login response:', res.data)
 
       if (res.data?.code === 200 && res.data?.data) {
+        // 3. 存储用户信息
         Taro.setStorageSync('userInfo', res.data.data.user)
-        Taro.setStorageSync('token', res.data.data.token)
-        Taro.showToast({ title: '登录成功', icon: 'success' })
+        Taro.setStorageSync('userId', res.data.data.userId)
+        
+        // 4. 显示积分信息
+        const credits = res.data.data.credits
+        if (credits.isNewUser) {
+          Taro.showToast({ title: `新用户赠送500积分！`, icon: 'success', duration: 2000 })
+        } else {
+          Taro.showToast({ title: `登录成功，积分：${credits.balance}`, icon: 'success' })
+        }
+        
+        // 5. 跳转到主页
         setTimeout(() => {
           Taro.switchTab({ url: '/pages/index/index' })
         }, 1500)
@@ -40,126 +52,123 @@ export default function Login() {
         Taro.showToast({ title: res.data?.msg || '登录失败', icon: 'none' })
       }
     } catch (err) {
-      console.error('Login failed:', err)
+      console.error('Wechat login failed:', err)
       Taro.showToast({ title: '登录失败，请重试', icon: 'none' })
     } finally {
       setLoading(false)
     }
   }
 
-  const handleRegister = async () => {
-    if (!username || !password) {
-      Taro.showToast({ title: '请输入用户名和密码', icon: 'none' })
-      return
-    }
-
+  // H5 端模拟登录（开发测试用）
+  const handleMockLogin = async () => {
     setLoading(true)
     try {
+      // 生成模拟 openid
+      const mockOpenid = `mock_openid_${Date.now()}`
+      
       const res = await Network.request({
-        url: '/api/auth/register',
+        url: '/api/auth/wechat-login',
         method: 'POST',
-        data: { username, password, role: 'safety_officer' }
+        data: { code: 'mock_code', openid: mockOpenid }
       })
-      console.log('Register response:', res.data)
+      console.log('Mock login response:', res.data)
 
-      if (res.data?.code === 200) {
-        Taro.showToast({ title: '注册成功，请登录', icon: 'success' })
-        setIsRegister(false)
-        setPassword('')
+      if (res.data?.code === 200 && res.data?.data) {
+        Taro.setStorageSync('userInfo', res.data.data.user)
+        Taro.setStorageSync('userId', res.data.data.userId)
+        
+        const credits = res.data.data.credits
+        if (credits.isNewUser) {
+          Taro.showToast({ title: `新用户赠送500积分！`, icon: 'success', duration: 2000 })
+        } else {
+          Taro.showToast({ title: `登录成功，积分：${credits.balance}`, icon: 'success' })
+        }
+        
+        setTimeout(() => {
+          Taro.switchTab({ url: '/pages/index/index' })
+        }, 1500)
       } else {
-        Taro.showToast({ title: res.data?.msg || '注册失败', icon: 'none' })
+        Taro.showToast({ title: res.data?.msg || '登录失败', icon: 'none' })
       }
     } catch (err) {
-      console.error('Register failed:', err)
-      Taro.showToast({ title: '注册失败，请重试', icon: 'none' })
+      console.error('Mock login failed:', err)
+      Taro.showToast({ title: '登录失败，请重试', icon: 'none' })
     } finally {
       setLoading(false)
     }
   }
 
+  // 检测是否在小程序环境
+  const isMiniApp = Taro.getEnv() === Taro.ENV_TYPE.WEAPP || Taro.getEnv() === Taro.ENV_TYPE.TT
+
   return (
     <View className="flex flex-col h-full bg-gray-50">
       {/* 顶部 Logo */}
-      <View className="flex flex-col items-center pt-12 pb-8">
-        <View className="bg-[#1E3A5F] rounded-full p-4 mb-4">
-          <Shield size={48} color="#ffffff" />
+      <View className="flex flex-col items-center pt-16 pb-12">
+        <View className="bg-[#1E3A5F] rounded-full p-5 mb-4">
+          <Shield size={56} color="#ffffff" />
         </View>
-        <Text className="block text-[#1E3A5F] text-xl font-bold">煤矿安全管理</Text>
+        <Text className="block text-[#1E3A5F] text-2xl font-bold">煤矿安全管理</Text>
         <Text className="block text-gray-500 text-sm mt-2">安全生产 · 规范管理</Text>
       </View>
 
-      {/* 登录表单 */}
-      <View className="px-4">
-        <Card>
+      {/* 登录卡片 */}
+      <View className="px-6 flex-1">
+        <Card className="shadow-lg">
           <CardHeader>
             <CardTitle>
-              <Text className="block text-center">{isRegister ? '注册账号' : '用户登录'}</Text>
+              <Text className="block text-center text-lg">欢迎使用</Text>
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <View className="flex flex-col gap-4">
-              {/* 用户名 */}
-              <View className="flex flex-col gap-2">
-                <Label>
-                  <View className="flex flex-row items-center">
-                    <User size={16} color="#666666" className="mr-1" />
-                    <Text>用户名</Text>
-                  </View>
-                </Label>
-                <View className="bg-gray-50 rounded-lg px-3 py-2">
-                  <Input
-                    className="w-full bg-transparent"
-                    placeholder="请输入用户名"
-                    value={username}
-                    onInput={(e) => setUsername(e.detail.value)}
-                  />
-                </View>
+            <View className="flex flex-col gap-6">
+              {/* 提示说明 */}
+              <View className="flex flex-col items-center py-4">
+                <Text className="block text-gray-600 text-center">
+                  使用微信一键登录{'\n'}
+                  新用户自动获得500积分
+                </Text>
               </View>
 
-              {/* 密码 */}
-              <View className="flex flex-col gap-2">
-                <Label>
-                  <View className="flex flex-row items-center">
-                    <Lock size={16} color="#666666" className="mr-1" />
-                    <Text>密码</Text>
-                  </View>
-                </Label>
-                <View className="bg-gray-50 rounded-lg px-3 py-2">
-                  <Input
-                    className="w-full bg-transparent"
-                    password
-                    placeholder="请输入密码"
-                    value={password}
-                    onInput={(e) => setPassword(e.detail.value)}
-                  />
-                </View>
-              </View>
-
-              {/* 按钮 */}
-              <Button
-                className="w-full bg-[#1E3A5F] text-white"
+              {/* 微信登录按钮 */}
+              <Button 
+                className="w-full bg-[#07C160] hover:bg-[#06AD56] text-white py-4 rounded-xl"
+                onClick={isMiniApp ? handleWechatLogin : handleMockLogin}
                 disabled={loading}
-                onClick={isRegister ? handleRegister : handleLogin}
               >
-                <Text>{loading ? '处理中...' : (isRegister ? '注册' : '登录')}</Text>
+                <View className="flex flex-row items-center justify-center gap-2">
+                  <Smartphone size={20} color="#ffffff" />
+                  <Text className="text-white text-lg font-medium">
+                    {loading ? '登录中...' : '微信一键登录'}
+                  </Text>
+                </View>
               </Button>
 
-              {/* 切换 */}
-              <View className="flex flex-row justify-center">
-                <Button variant="ghost" size="sm" onClick={() => setIsRegister(!isRegister)}>
-                  <Text className="text-[#1E3A5F]">
-                    {isRegister ? '已有账号？点击登录' : '没有账号？点击注册'}
+              {/* H5 端提示 */}
+              {!isMiniApp && (
+                <View className="flex flex-col items-center py-2">
+                  <Text className="block text-gray-400 text-xs text-center">
+                    当前为 H5 环境，点击按钮模拟登录{'\n'}
+                    请在微信小程序中体验完整功能
                   </Text>
-                </Button>
+                </View>
+              )}
+
+              {/* 安全提示 */}
+              <View className="flex flex-col items-center py-4 border-t border-gray-100">
+                <Text className="block text-gray-400 text-xs text-center">
+                  登录即表示您同意遵守平台规则{'\n'}
+                  每个微信号仅能获得一次新用户积分赠送
+                </Text>
               </View>
             </View>
           </CardContent>
         </Card>
       </View>
 
-      {/* 底部提示 */}
-      <View className="flex flex-col items-center py-8">
-        <Text className="block text-gray-400 text-xs">安全第一 · 预防为主</Text>
+      {/* 底部版权 */}
+      <View className="flex flex-col items-center py-4">
+        <Text className="block text-gray-400 text-xs">煤矿安全管理助手 v1.0</Text>
       </View>
     </View>
   )

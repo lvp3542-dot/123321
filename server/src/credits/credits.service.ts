@@ -48,37 +48,6 @@ export class CreditsService {
     return data;
   }
 
-  // 消耗积分
-  async consume(userId: string, amount: number, description: string, type: string) {
-    // 1. 检查余额
-    const balance = await this.getBalance(userId);
-    if (balance.balance < amount) {
-      return { success: false, message: '积分余额不足', balance: balance.balance };
-    }
-
-    // 2. 扣减余额
-    const { error: updateError } = await this.supabase
-      .from('user_credits')
-      .update({ balance: balance.balance - amount, updated_at: new Date().toISOString() })
-      .eq('user_id', userId);
-
-    if (updateError) throw updateError;
-
-    // 3. 记录日志
-    const { error: logError } = await this.supabase
-      .from('credit_logs')
-      .insert({
-        user_id: userId,
-        type: 'consume',
-        amount: -amount,
-        description,
-      });
-
-    if (logError) throw logError;
-
-    return { success: true, balance: balance.balance - amount };
-  }
-
   // 充值积分
   async recharge(userId: string, packageId: number) {
     // 1. 获取套餐信息
@@ -160,5 +129,49 @@ export class CreditsService {
     if (logError) throw logError;
 
     return { success: true, balance: 500 };
+  }
+
+  // 消耗积分
+  async consume(userId: string, amount: number, description: string, operationType: string) {
+    // 1. 获取当前余额
+    const balance = await this.getBalance(userId);
+    
+    // 2. 检查余额是否足够
+    if (balance.balance < amount) {
+      return { 
+        success: false, 
+        message: '积分余额不足，请充值后继续使用',
+        balance: balance.balance 
+      };
+    }
+    
+    // 3. 扣除积分
+    const { error: updateError } = await this.supabase
+      .from('user_credits')
+      .update({ 
+        balance: balance.balance - amount, 
+        updated_at: new Date().toISOString() 
+      })
+      .eq('user_id', userId);
+    
+    if (updateError) throw updateError;
+    
+    // 4. 记录日志
+    const { error: logError } = await this.supabase
+      .from('credit_logs')
+      .insert({
+        user_id: userId,
+        type: 'consume',
+        amount: -amount,
+        description: description,
+      });
+    
+    if (logError) throw logError;
+    
+    return { 
+      success: true, 
+      balance: balance.balance - amount,
+      consumed: amount
+    };
   }
 }
