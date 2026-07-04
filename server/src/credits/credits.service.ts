@@ -161,44 +161,4 @@ export class CreditsService {
 
     return { success: true, balance: 500 };
   }
-
-  // 管理员赠送积分给指定用户
-  async adminGrant(userId: string, amount: number, reason: string) {
-    // 1. 获取当前余额
-    const balance = await this.getBalance(userId);
-
-    // 2. 增加余额（如果是新用户会自动创建记录并赠送500积分）
-    const currentBalance = balance.balance || 0;
-    const newBalance = currentBalance + amount;
-
-    // 3. 更新或创建积分记录
-    const { error: updateError } = await this.supabase
-      .from('user_credits')
-      .upsert({
-        user_id: userId,
-        balance: newBalance,
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'user_id' });
-
-    if (updateError) throw updateError;
-
-    // 4. 记录日志
-    const { error: logError } = await this.supabase
-      .from('credit_logs')
-      .insert({
-        user_id: userId,
-        type: 'admin_grant',
-        amount: amount,
-        description: reason || '管理员赠送',
-      });
-
-    if (logError) throw logError;
-
-    return { 
-      success: true, 
-      balance: newBalance,
-      granted: amount,
-      reason: reason || '管理员赠送'
-    };
-  }
 }
