@@ -1,44 +1,45 @@
-import { View, Text } from '@tarojs/components'
+import { View, Text, ScrollView } from '@tarojs/components'
 import Taro from '@tarojs/taro'
-import { useEffect, useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useEffect, useState, useRef } from 'react'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { TriangleAlert, Shield, Calendar, FileText, TrendingUp, Users } from 'lucide-react-taro'
+import { Input } from '@/components/ui/input'
+import { Mic, Send, FileText, ClipboardList, Gift, Settings, Copy, Shield } from 'lucide-react-taro'
 import { Network } from '@/network'
 
-// 概览数据类型
-interface OverviewData {
-  totalHazards: number
-  pendingHazards: number
-  rectifyingHazards: number
-  completedHazards: number
-  totalTrainings: number
-  totalReports: number
+// 消息类型
+interface Message {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  timestamp: number
+  intent?: string
+  slots?: Record<string, string>
+  confirmData?: Record<string, string>
 }
 
-// 用户信息
-interface UserInfo {
-  id: string
-  username: string
-  role: string
-}
+// 快捷操作
+const QUICK_ACTIONS = [
+  { id: 'hazard', label: '隐患录入', icon: 'Shield', color: '#F97316' },
+  { id: 'training', label: '培训录入', icon: 'Users', color: '#22C55E' },
+  { id: 'rectify', label: '整改记录', icon: 'ClipboardList', color: '#3B82F6' },
+  { id: 'query', label: '查询台账', icon: 'Search', color: '#8B5CF6' },
+  { id: 'report', label: '生成报告', icon: 'FileText', color: '#EC4899' },
+  { id: 'stats', label: '数据统计', icon: 'BarChart3', color: '#14B8A6' },
+]
 
 export default function Index() {
-  const [overview, setOverview] = useState<OverviewData>({
-    totalHazards: 0,
-    pendingHazards: 0,
-    rectifyingHazards: 0,
-    completedHazards: 0,
-    totalTrainings: 0,
-    totalReports: 0
-  })
-  const [userInfo, setUserInfo] = useState<UserInfo | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [inputText, setInputText] = useState('')
+  const [creditBalance, setCreditBalance] = useState(500)
+  const [loading, setLoading] = useState(false)
+  const [isRecording, setIsRecording] = useState(false)
+  const [userInfo, setUserInfo] = useState<{ id: string; username: string } | null>(null)
+  const scrollViewRef = useRef<string>('scroll-view-' + Date.now())
 
   useEffect(() => {
     checkLogin()
-    fetchOverview()
+    fetchCreditBalance()
+    initWelcomeMessage()
   }, [])
 
   const checkLogin = () => {
@@ -50,137 +51,379 @@ export default function Index() {
     }
   }
 
-  const fetchOverview = async () => {
+  const fetchCreditBalance = async () => {
     try {
       const res = await Network.request({
-        url: '/api/overview',
+        url: '/api/credits/balance',
         method: 'GET'
       })
-      console.log('Overview response:', res.data)
-      if (res.data?.code === 200 && res.data?.data) {
-        setOverview(res.data.data)
+      console.log('积分余额响应:', res.data)
+      if (res.data?.data?.balance) {
+        setCreditBalance(res.data.data.balance)
       }
-    } catch (err) {
-      console.error('Fetch overview failed:', err)
-    } finally {
-      setLoading(false)
+    } catch (error) {
+      console.log('获取积分失败，使用默认值:', error)
+      setCreditBalance(500)
     }
   }
 
-  const handleNavigate = (url: string) => {
-    Taro.navigateTo({ url })
+  const initWelcomeMessage = () => {
+    const welcomeMsg: Message = {
+      id: 'welcome-' + Date.now(),
+      role: 'assistant',
+      content: '您好！我是煤矿安全管理助手。\n\n今天有什么需要我帮您处理的？\n\n您可以直接描述需求，或点击下方快捷操作按钮。',
+      timestamp: Date.now()
+    }
+    setMessages([welcomeMsg])
   }
 
-  const handleLogout = () => {
-    Taro.removeStorageSync('userInfo')
-    Taro.removeStorageSync('token')
-    Taro.redirectTo({ url: '/pages/login/index' })
+  const sendMessage = async (text: string) => {
+    if (!text.trim() || loading) return
+
+    const userMsg: Message = {
+      id: 'user-' + Date.now(),
+      role: 'user',
+      content: text,
+      timestamp: Date.now()
+    }
+    setMessages(prev => [...prev, userMsg])
+    setInputText('')
+    setLoading(true)
+
+    try {
+      const res = await Network.request({
+        url: '/api/chat/message',
+        method: 'POST',
+        data: { message: text, sessionId: userInfo?.id || 'default' }
+      })
+      console.log('聊天响应:', res.data)
+
+      const assistantMsg: Message = {
+        id: 'assistant-' + Date.now(),
+        role: 'assistant',
+        content: res.data?.data?.content || '抱歉，我暂时无法处理您的请求。',
+        timestamp: Date.now(),
+        intent: res.data?.data?.intent,
+        slots: res.data?.data?.slots,
+        confirmData: res.data?.data?.confirmData
+      }
+      setMessages(prev => [...prev, assistantMsg])
+
+      // 更新积分余额
+      if (res.data?.data?.creditUsed) {
+        setCreditBalance(prev => Math.max(0, prev - res.data.data.creditUsed))
+      }
+    } catch (error) {
+      console.error('发送消息失败:', error)
+      const errorMsg: Message = {
+        id: 'error-' + Date.now(),
+        role: 'assistant',
+        content: '网络连接失败，请稍后重试。',
+        timestamp: Date.now()
+      }
+      setMessages(prev => [...prev, errorMsg])
+    }
+
+    setLoading(false)
   }
 
-  if (loading) {
+  const handleQuickAction = (actionId: string) => {
+    const actionTexts: Record<string, string> = {
+      hazard: '我要录入一条隐患',
+      training: '我要记录一次培训',
+      rectify: '我要记录整改情况',
+      query: '我要查询台账数据',
+      report: '我要生成安全报告',
+      stats: '我要查看数据统计'
+    }
+    sendMessage(actionTexts[actionId] || actionId)
+  }
+
+  const handleConfirm = () => {
+    sendMessage('确认录入')
+  }
+
+  const handleModify = () => {
+    sendMessage('我需要修改')
+  }
+
+  const handleCancel = () => {
+    sendMessage('取消')
+  }
+
+  const startRecording = () => {
+    setIsRecording(true)
+    Taro.showToast({ title: '开始录音...', icon: 'none' })
+    
+    // 使用 RecorderManager 进行录音
+    const recorderManager = Taro.getRecorderManager()
+    
+    recorderManager.onStart(() => {
+      console.log('录音开始')
+    })
+    
+    recorderManager.onStop((res) => {
+      console.log('录音结束', res)
+      setIsRecording(false)
+      
+      // 发送语音文件到后端进行识别
+      handleVoiceRecognition(res.tempFilePath)
+    })
+    
+    recorderManager.onError((err) => {
+      console.error('录音错误:', err)
+      setIsRecording(false)
+      Taro.showToast({ title: '录音失败', icon: 'error' })
+    })
+    
+    recorderManager.start({
+      format: 'mp3',
+      duration: 60000
+    })
+  }
+
+  const stopRecording = () => {
+    setIsRecording(false)
+    const recorderManager = Taro.getRecorderManager()
+    recorderManager.stop()
+  }
+
+  const handleVoiceRecognition = async (filePath: string) => {
+    try {
+      Taro.showToast({ title: '识别中...', icon: 'loading' })
+      
+      const res = await Network.uploadFile({
+        url: '/api/chat/voice',
+        filePath: filePath,
+        name: 'audio'
+      })
+      
+      console.log('语音识别结果:', res.data)
+      
+      // res.data 是字符串类型，需要解析
+      const result = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+      if (result?.data?.text) {
+        setInputText(result.data.text)
+        Taro.showToast({ title: '识别成功', icon: 'success' })
+      }
+    } catch (error) {
+      console.error('语音识别失败:', error)
+      Taro.showToast({ title: '识别失败', icon: 'error' })
+    }
+  }
+
+  const copyToClipboard = (text: string) => {
+    Taro.setClipboardData({
+      data: text,
+      success: () => {
+        Taro.showToast({ title: '已复制', icon: 'success' })
+      }
+    })
+  }
+
+  const goToCredits = () => {
+    Taro.navigateTo({ url: '/pages/credits/index' })
+  }
+
+  const goToBatchImport = () => {
+    Taro.navigateTo({ url: '/pages/batch-import/index' })
+  }
+
+  const goToKnowledge = () => {
+    Taro.navigateTo({ url: '/pages/knowledge/index' })
+  }
+
+  const goToSettings = () => {
+    Taro.navigateTo({ url: '/pages/settings/index' })
+  }
+
+  // 渲染消息气泡
+  const renderMessage = (msg: Message) => {
+    if (msg.role === 'user') {
+      return (
+        <View className="flex justify-end mb-4">
+          <View className="max-w-[80%] bg-[#1E3A5F] text-white rounded-2xl px-4 py-3">
+            <Text className="block text-base">{msg.content}</Text>
+          </View>
+        </View>
+      )
+    }
+
+    // 助手消息
     return (
-      <View className="flex items-center justify-center h-full">
-        <Text className="block text-gray-500">加载中...</Text>
+      <View className="flex justify-start mb-4">
+        <View className="max-w-[85%] bg-white rounded-2xl px-4 py-3 shadow-sm border border-gray-100">
+          {/* 助手标识 */}
+          <View className="flex items-center mb-2">
+            <View className="w-8 h-8 rounded-full bg-[#1E3A5F] flex items-center justify-center mr-2">
+              <Text className="text-white text-sm font-bold">AI</Text>
+            </View>
+            <Text className="text-sm text-gray-500">安全管理助手</Text>
+          </View>
+          
+          {/* 消息内容 */}
+          <Text className="block text-base text-gray-800 leading-relaxed">{msg.content}</Text>
+          
+          {/* 如果有待确认数据，显示确认按钮 */}
+          {msg.confirmData && (
+            <View className="mt-4 pt-3 border-t border-gray-200">
+              <Text className="block text-sm text-gray-600 mb-3">请确认以上信息：</Text>
+              <View className="flex flex-row gap-2">
+                <Button size="sm" className="bg-[#22C55E] text-white" onClick={handleConfirm}>
+                  <Text>确认录入</Text>
+                </Button>
+                <Button size="sm" variant="outline" onClick={handleModify}>
+                  <Text>修改</Text>
+                </Button>
+                <Button size="sm" variant="outline" onClick={handleCancel}>
+                  <Text>取消</Text>
+                </Button>
+              </View>
+            </View>
+          )}
+          
+          {/* 一键复制按钮 */}
+          <View className="mt-2 flex justify-end">
+            <View 
+              className="flex items-center px-2 py-1 rounded bg-gray-100"
+              onClick={() => copyToClipboard(msg.content)}
+            >
+              <Copy size={14} color="#666" />
+              <Text className="text-xs text-gray-500 ml-1">复制</Text>
+            </View>
+          </View>
+        </View>
       </View>
     )
   }
 
   return (
-    <View className="flex flex-col h-full bg-gray-50">
-      {/* 顶部用户信息 */}
-      <View className="bg-[#1E3A5F] px-4 py-3">
-        <View className="flex flex-row items-center justify-between">
-          <View className="flex flex-row items-center">
-            <Users size={24} color="#ffffff" className="mr-2" />
-            <Text className="block text-white text-base">{userInfo?.username || '用户'}</Text>
-            <Badge variant="outline" className="ml-2">
-              <Text className="text-xs">{userInfo?.role === 'admin' ? '管理员' : '安全员'}</Text>
-            </Badge>
+    <View className="flex flex-col h-screen bg-[#F5F5F5]">
+      {/* 顶部导航栏 */}
+      <View className="bg-[#1E3A5F] px-4 py-3 flex items-center justify-between">
+        <View className="flex items-center">
+          <View className="w-10 h-10 rounded-full bg-white flex items-center justify-center mr-2">
+            <Shield size={24} color="#1E3A5F" />
           </View>
-          <Button variant="ghost" size="sm" onClick={handleLogout}>
-            <Text className="text-white text-sm">退出</Text>
-          </Button>
+          <Text className="text-white text-lg font-bold">煤矿安全管理助手</Text>
+        </View>
+        <View className="flex items-center bg-white rounded-full px-3 py-1" onClick={goToCredits}>
+          <Gift size={16} color="#F97316" />
+          <Text className="text-sm font-semibold ml-1">{creditBalance}</Text>
         </View>
       </View>
 
-      {/* 概览数据 */}
-      <View className="px-4 py-3">
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <View className="flex flex-row items-center">
-                <TrendingUp size={18} color="#1E3A5F" className="mr-2" />
-                <Text className="block text-base">安全概览</Text>
-              </View>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <View className="grid grid-cols-2 gap-3">
-              <View className="bg-orange-50 rounded-lg p-3">
-                <Text className="block text-orange-600 text-2xl font-bold">{overview.pendingHazards}</Text>
-                <Text className="block text-gray-600 text-sm">待处理隐患</Text>
-              </View>
-              <View className="bg-blue-50 rounded-lg p-3">
-                <Text className="block text-blue-600 text-2xl font-bold">{overview.rectifyingHazards}</Text>
-                <Text className="block text-gray-600 text-sm">整改中</Text>
-              </View>
-              <View className="bg-green-50 rounded-lg p-3">
-                <Text className="block text-green-600 text-2xl font-bold">{overview.completedHazards}</Text>
-                <Text className="block text-gray-600 text-sm">已完成整改</Text>
-              </View>
-              <View className="bg-purple-50 rounded-lg p-3">
-                <Text className="block text-purple-600 text-2xl font-bold">{overview.totalTrainings}</Text>
-                <Text className="block text-gray-600 text-sm">培训记录</Text>
-              </View>
+      {/* 消息列表区域 */}
+      <ScrollView
+        scrollY
+        className="flex-1 px-4 py-2"
+        scrollIntoView={scrollViewRef.current}
+        scrollWithAnimation
+      >
+        {messages.map(msg => renderMessage(msg))}
+        
+        {/* 加载状态 */}
+        {loading && (
+          <View className="flex justify-start mb-4">
+            <View className="bg-white rounded-2xl px-4 py-3 shadow-sm">
+              <Text className="text-gray-500">正在思考中...</Text>
             </View>
-          </CardContent>
-        </Card>
-      </View>
+          </View>
+        )}
+      </ScrollView>
 
-      {/* 快捷操作 */}
-      <View className="px-4 py-3">
-        <Text className="block text-gray-700 text-base font-semibold mb-3">快捷操作</Text>
-        <View className="grid grid-cols-2 gap-3">
-          <Card className="bg-white" onClick={() => handleNavigate('/pages/hazards/add/index')}>
-            <CardContent className="flex flex-col items-center py-4">
-              <TriangleAlert size={32} color="#F97316" />
-              <Text className="block text-gray-700 text-sm mt-2">记录隐患</Text>
-            </CardContent>
-          </Card>
-          <Card className="bg-white" onClick={() => handleNavigate('/pages/trainings/add/index')}>
-            <CardContent className="flex flex-col items-center py-4">
-              <Calendar size={32} color="#3B82F6" />
-              <Text className="block text-gray-700 text-sm mt-2">记录培训</Text>
-            </CardContent>
-          </Card>
-          <Card className="bg-white" onClick={() => handleNavigate('/pages/hazards/rectify/index')}>
-            <CardContent className="flex flex-col items-center py-4">
-              <Shield size={32} color="#10B981" />
-              <Text className="block text-gray-700 text-sm mt-2">隐患整改</Text>
-            </CardContent>
-          </Card>
-          <Card className="bg-white" onClick={() => handleNavigate('/pages/reports/generate/index')}>
-            <CardContent className="flex flex-col items-center py-4">
-              <FileText size={32} color="#8B5CF6" />
-              <Text className="block text-gray-700 text-sm mt-2">生成报告</Text>
-            </CardContent>
-          </Card>
+      {/* 快捷操作区域 */}
+      <View className="bg-white px-4 py-2 border-t border-gray-200">
+        <View className="flex flex-row justify-around">
+          {QUICK_ACTIONS.map(action => (
+            <View
+              key={action.id}
+              className="flex flex-col items-center"
+              onClick={() => handleQuickAction(action.id)}
+            >
+              <View 
+                className="w-12 h-12 rounded-full flex items-center justify-center mb-1"
+                style={{ backgroundColor: action.color + '20' }}
+              >
+                <Shield size={20} color={action.color} />
+              </View>
+              <Text className="text-xs text-gray-600">{action.label}</Text>
+            </View>
+          ))}
         </View>
       </View>
 
-      {/* 最近隐患提醒 */}
-      {overview.pendingHazards > 0 && (
-        <View className="px-4 py-3">
-          <Card className="bg-orange-50 border border-orange-200">
-            <CardContent className="flex flex-row items-center py-3">
-              <TriangleAlert size={20} color="#F97316" className="mr-2" />
-              <Text className="block text-orange-700 text-sm">
-                当前有 {overview.pendingHazards} 条隐患待处理，请及时整改
-              </Text>
-            </CardContent>
-          </Card>
+      {/* 底部输入区域 */}
+      <View style={{
+        position: 'fixed',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        display: 'flex',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: '8px',
+        padding: '12px',
+        backgroundColor: '#fff',
+        borderTop: '1px solid #E5E5E5',
+        zIndex: 100
+      }}
+      >
+        {/* 语音按钮 */}
+        <View
+          className={`w-12 h-12 rounded-full flex items-center justify-center ${isRecording ? 'bg-red-500' : 'bg-gray-100'}`}
+          onClick={isRecording ? stopRecording : startRecording}
+        >
+          <Mic size={20} color={isRecording ? '#fff' : '#666'} />
         </View>
-      )}
+
+        {/* 输入框 */}
+        <View style={{
+          flex: 1,
+          backgroundColor: '#F5F5F5',
+          borderRadius: '24px',
+          padding: '8px 16px',
+          display: 'flex',
+          alignItems: 'center'
+        }}
+        >
+          <Input
+            style={{ width: '100%', fontSize: '16px' }}
+            placeholder="请输入或描述您的需求..."
+            value={inputText}
+            onInput={(e) => setInputText(e.detail.value)}
+            onConfirm={() => sendMessage(inputText)}
+          />
+        </View>
+
+        {/* 发送按钮 */}
+        <View
+          className="w-12 h-12 rounded-full bg-[#1E3A5F] flex items-center justify-center"
+          onClick={() => sendMessage(inputText)}
+        >
+          <Send size={20} color="#fff" />
+        </View>
+      </View>
+
+      {/* 底部功能栏 */}
+      <View className="bg-[#F5F5F5] px-4 py-2 flex justify-around border-t border-gray-200" style={{ marginBottom: '50px' }}>
+        <View className="flex flex-col items-center" onClick={goToBatchImport}>
+          <ClipboardList size={20} color="#666" />
+          <Text className="text-xs text-gray-500 mt-1">批量录入</Text>
+        </View>
+        <View className="flex flex-col items-center" onClick={goToKnowledge}>
+          <FileText size={20} color="#666" />
+          <Text className="text-xs text-gray-500 mt-1">知识库</Text>
+        </View>
+        <View className="flex flex-col items-center" onClick={goToCredits}>
+          <Gift size={20} color="#666" />
+          <Text className="text-xs text-gray-500 mt-1">积分充值</Text>
+        </View>
+        <View className="flex flex-col items-center" onClick={goToSettings}>
+          <Settings size={20} color="#666" />
+          <Text className="text-xs text-gray-500 mt-1">设置</Text>
+        </View>
+      </View>
     </View>
   )
 }

@@ -1,17 +1,21 @@
 export default defineAppConfig({
   pages: [
     'pages/index/index',
-    'pages/hazards/index',
-    'pages/records/index',
-    'pages/reports/index',
     'pages/login/index',
+    'pages/credits/index',
+    'pages/batch-import/index',
+    'pages/knowledge/index',
+    'pages/settings/index',
+    'pages/hazards/index',
     'pages/hazards/add/index',
     'pages/hazards/detail/index',
     'pages/hazards/rectify/index',
-    'pages/trainings/add/index',
-    'pages/trainings/detail/index',
+    'pages/records/index',
+    'pages/reports/index',
     'pages/reports/generate/index',
-    'pages/reports/statistics/index'
+    'pages/reports/statistics/index',
+    'pages/trainings/add/index',
+    'pages/trainings/detail/index'
   ],
   window: {
     backgroundTextStyle: 'light',
@@ -27,7 +31,7 @@ export default defineAppConfig({
     list: [
       {
         pagePath: 'pages/index/index',
-        text: '首页',
+        text: '对话',
         iconPath: './assets/tabbar/home.png',
         selectedIconPath: './assets/tabbar/home-active.png'
       },
