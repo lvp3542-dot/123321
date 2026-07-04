@@ -51,4 +51,12 @@ export class CreditsController {
     const userId = req.user?.id || 'test-user-id';
     return this.creditsService.giftNewUser(userId);
   }
+
+  // 管理员赠送积分给指定用户
+  @Post('admin/grant')
+  async adminGrant(
+    @Body() body: { userId: string; amount: number; reason: string }
+  ) {
+    return this.creditsService.adminGrant(body.userId, body.amount, body.reason);
+  }
 }
