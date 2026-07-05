@@ -332,96 +332,152 @@ export default function Index() {
         )}
       </ScrollView>
 
-      {/* 快捷操作区域 */}
-      <View className="bg-white px-4 py-3 border-t border-gray-200" style={{ marginBottom: '60px' }}>
-        <View className="flex flex-row justify-around">
-          {QUICK_ACTIONS.map(action => (
+      {/* 底部区域 - 固定在底部，避开 TabBar */}
+      <View style={{
+        position: 'fixed',
+        bottom: '50px',
+        left: 0,
+        right: 0,
+        backgroundColor: '#fff',
+        borderTop: '1px solid #E5E5E5',
+        zIndex: 100,
+        paddingBottom: '8px'
+      }}
+      >
+        {/* 快捷操作按钮 - 紧凑布局 */}
+        <View style={{
+          display: 'flex',
+          flexDirection: 'row',
+          justifyContent: 'space-around',
+          padding: '8px 4px',
+          borderBottom: '1px solid #F0F0F0'
+        }}
+        >
+          {QUICK_ACTIONS.slice(0, 6).map(action => (
             <View
               key={action.id}
-              className="flex flex-col items-center"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                minWidth: '48px'
+              }}
               onClick={() => handleQuickAction(action.id)}
             >
               <View 
-                className="w-10 h-10 rounded-full flex items-center justify-center"
-                style={{ backgroundColor: action.color + '20' }}
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '50%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: action.color + '20'
+                }}
               >
-                <Shield size={18} color={action.color} />
+                <Shield size={16} color={action.color} />
               </View>
-              <Text className="text-sm text-gray-700 mt-1">{action.label}</Text>
+              <Text
+                style={{
+                  fontSize: '11px',
+                  color: '#666',
+                  marginTop: '2px',
+                  textAlign: 'center'
+                }}
+              >
+                {action.label}
+              </Text>
             </View>
           ))}
         </View>
-      </View>
 
-      {/* 底部输入区域 */}
-      <View style={{
-        position: 'fixed',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        display: 'flex',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: '8px',
-        padding: '12px',
-        backgroundColor: '#fff',
-        borderTop: '1px solid #E5E5E5',
-        zIndex: 100
-      }}
-      >
-        {/* 语音按钮 */}
-        <View
-          className={`w-12 h-12 rounded-full flex items-center justify-center ${isRecording ? 'bg-red-500' : 'bg-gray-100'}`}
-          onClick={isRecording ? stopRecording : startRecording}
-        >
-          <Mic size={20} color={isRecording ? '#fff' : '#666'} />
-        </View>
-
-        {/* 输入框 */}
+        {/* 输入区域 */}
         <View style={{
-          flex: 1,
-          backgroundColor: '#F5F5F5',
-          borderRadius: '24px',
-          padding: '8px 16px',
           display: 'flex',
-          alignItems: 'center'
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: '8px',
+          padding: '8px 12px'
         }}
         >
-          <Input
-            style={{ width: '100%', fontSize: '16px' }}
-            placeholder="请输入或描述您的需求..."
-            value={inputText}
-            onInput={(e) => setInputText(e.detail.value)}
-            onConfirm={() => sendMessage(inputText)}
-          />
+          {/* 语音按钮 */}
+          <View
+            style={{
+              width: '40px',
+              height: '40px',
+              borderRadius: '50%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: isRecording ? '#EF4444' : '#F5F5F5'
+            }}
+            onClick={isRecording ? stopRecording : startRecording}
+          >
+            <Mic size={18} color={isRecording ? '#fff' : '#666'} />
+          </View>
+
+          {/* 输入框 */}
+          <View style={{
+            flex: 1,
+            backgroundColor: '#F5F5F5',
+            borderRadius: '20px',
+            padding: '6px 12px',
+            display: 'flex',
+            alignItems: 'center',
+            minHeight: '36px'
+          }}
+          >
+            <Input
+              style={{ width: '100%', fontSize: '14px', backgroundColor: 'transparent' }}
+              placeholder="请输入需求..."
+              value={inputText}
+              onInput={(e) => setInputText(e.detail.value)}
+              onConfirm={() => sendMessage(inputText)}
+            />
+          </View>
+
+          {/* 发送按钮 */}
+          <View
+            style={{
+              width: '40px',
+              height: '40px',
+              borderRadius: '50%',
+              backgroundColor: '#1E3A5F',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+            onClick={() => sendMessage(inputText)}
+          >
+            <Send size={18} color="#fff" />
+          </View>
         </View>
 
-        {/* 发送按钮 */}
-        <View
-          className="w-12 h-12 rounded-full bg-[#1E3A5F] flex items-center justify-center"
-          onClick={() => sendMessage(inputText)}
+        {/* 底部功能栏 - 紧凑布局 */}
+        <View style={{
+          display: 'flex',
+          flexDirection: 'row',
+          justifyContent: 'space-around',
+          padding: '4px 8px',
+          backgroundColor: '#FAFAFA'
+        }}
         >
-          <Send size={20} color="#fff" />
-        </View>
-      </View>
-
-      {/* 底部功能栏 */}
-      <View className="bg-[#F5F5F5] px-4 py-2 flex justify-around border-t border-gray-200" style={{ marginBottom: '50px' }}>
-        <View className="flex flex-col items-center" onClick={goToBatchImport}>
-          <ClipboardList size={20} color="#666" />
-          <Text className="text-xs text-gray-500 mt-1">批量录入</Text>
-        </View>
-        <View className="flex flex-col items-center" onClick={goToKnowledge}>
-          <FileText size={20} color="#666" />
-          <Text className="text-xs text-gray-500 mt-1">知识库</Text>
-        </View>
-        <View className="flex flex-col items-center" onClick={goToCredits}>
-          <Gift size={20} color="#666" />
-          <Text className="text-xs text-gray-500 mt-1">积分充值</Text>
-        </View>
-        <View className="flex flex-col items-center" onClick={goToSettings}>
-          <Settings size={20} color="#666" />
-          <Text className="text-xs text-gray-500 mt-1">设置</Text>
+          <View style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }} onClick={goToBatchImport}>
+            <ClipboardList size={16} color="#888" />
+            <Text style={{ fontSize: '10px', color: '#888', marginTop: '1px' }}>批量录入</Text>
+          </View>
+          <View style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }} onClick={goToKnowledge}>
+            <FileText size={16} color="#888" />
+            <Text style={{ fontSize: '10px', color: '#888', marginTop: '1px' }}>知识库</Text>
+          </View>
+          <View style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }} onClick={goToCredits}>
+            <Gift size={16} color="#888" />
+            <Text style={{ fontSize: '10px', color: '#888', marginTop: '1px' }}>积分</Text>
+          </View>
+          <View style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }} onClick={goToSettings}>
+            <Settings size={16} color="#888" />
+            <Text style={{ fontSize: '10px', color: '#888', marginTop: '1px' }}>设置</Text>
+          </View>
         </View>
       </View>
     </View>
