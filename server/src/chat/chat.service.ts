@@ -259,7 +259,18 @@ export class ChatService {
         }),
       });
 
+      // 检查响应状态
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('DeepSeek API 错误:', response.status, errorText);
+        return {
+          message: `抱歉，AI服务暂时不可用（错误码：${response.status}），请稍后再试。`,
+          updatedSlotState: slotState
+        };
+      }
+
       const data = await response.json();
+      console.log('DeepSeek API 响应:', JSON.stringify(data).substring(0, 200));
       const responseText = data.choices?.[0]?.message?.content || '抱歉，我暂时无法处理您的请求。';
 
       // 解析回复，更新槽位状态

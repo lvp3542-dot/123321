@@ -5,7 +5,13 @@ import { ChatService } from './chat.service';
 import { CreditsModule } from '../credits/credits.module';
 
 @Module({
-  imports: [ConfigModule, CreditsModule],
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: '.env',
+    }),
+    CreditsModule,
+  ],
   controllers: [ChatController],
   providers: [ChatService],
   exports: [ChatService],
