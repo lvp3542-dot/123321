@@ -1,6 +1,6 @@
 import { View, Text, ScrollView } from '@tarojs/components'
 import Taro from '@tarojs/taro'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft, FileText, Upload, Trash2, Shield, Lock } from 'lucide-react-taro'
@@ -21,10 +21,26 @@ export default function KnowledgePage() {
   const [userFiles, setUserFiles] = useState<KnowledgeFile[]>([])
   const [loading, setLoading] = useState(true)
   const [isAdmin, setIsAdmin] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const currentUploadType = useRef<boolean>(false) // true = 主知识库, false = 用户知识库
+
+  // 判断是否在小程序环境
+  const isMiniApp = Taro.getEnv() === Taro.ENV_TYPE.WEAPP || Taro.getEnv() === Taro.ENV_TYPE.TT
 
   useEffect(() => {
     checkAdminStatus()
     fetchKnowledgeFiles()
+    
+    // H5 端创建隐藏的文件输入框
+    if (!isMiniApp) {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = '.pdf,.doc,.docx,.txt,.xls,.xlsx'
+      input.style.display = 'none'
+      input.onchange = handleFileInputChange
+      document.body.appendChild(input)
+      fileInputRef.current = input
+    }
   }, [])
 
   // 检查管理员身份
@@ -37,6 +53,7 @@ export default function KnowledgePage() {
         url: `/api/auth/check-admin?userId=${userId}`,
         method: 'GET'
       })
+      console.log('管理员状态检查:', res.data)
       if (res.data?.data?.isAdmin) {
         setIsAdmin(true)
       }
@@ -52,8 +69,8 @@ export default function KnowledgePage() {
         url: '/api/knowledge/files',
         method: 'GET'
       })
+      console.log('知识库文件:', res.data)
       if (res.data?.data) {
-        // 分离主知识库和用户知识库
         const allFiles = res.data.data
         setAdminFiles(allFiles.filter(f => f.isAdminOnly))
         setUserFiles(allFiles.filter(f => !f.isAdminOnly))
@@ -63,11 +80,59 @@ export default function KnowledgePage() {
       // 使用默认数据
       setAdminFiles([
         { id: '1', filename: '重大隐患判定标准.pdf', fileType: 'pdf', category: '判定标准', createdAt: '2025-01-15', isAdminOnly: true },
-        { id: '2', filename: '煤矿安全法律法规.doc', fileType: 'doc', category: '法律法规', createdAt: '2025-01-10', isAdminOnly: true },
-        { id: '3', filename: '安全报告模板.txt', fileType: 'txt', category: '模板', createdAt: '2025-01-05', isAdminOnly: true }
+        { id: '2', filename: '煤矿安全法律法规.doc', fileType: 'doc', category: '法律法规', createdAt: '2025-01-10', isAdminOnly: true }
       ])
     }
     setLoading(false)
+  }
+
+  // H5 端文件选择处理
+  const handleFileInputChange = async (event: Event) => {
+    const input = event.target as HTMLInputElement
+    const file = input.files?.[0]
+    if (!file) return
+    
+    console.log('H5 选择文件:', file.name, file.size, file.type)
+    
+    const userId = Taro.getStorageSync('userId')
+    if (!userId) {
+      Taro.showToast({ title: '请先登录', icon: 'none' })
+      Taro.navigateTo({ url: '/pages/login/index' })
+      return
+    }
+
+    Taro.showLoading({ title: '上传中...' })
+    
+    try {
+      // H5 端直接使用 fetch 上传
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('userId', userId)
+      formData.append('category', currentUploadType.current ? '法律法规' : '用户上传')
+      formData.append('isAdminOnly', currentUploadType.current ? 'true' : 'false')
+
+      const response = await fetch('/api/knowledge/upload', {
+        method: 'POST',
+        body: formData
+      })
+
+      const result = await response.json()
+      console.log('上传结果:', result)
+      
+      if (result?.code === 200) {
+        Taro.showToast({ title: '上传成功', icon: 'success' })
+        fetchKnowledgeFiles()
+      } else {
+        Taro.showToast({ title: result?.msg || '上传失败', icon: 'none' })
+      }
+    } catch (error) {
+      console.error('上传失败:', error)
+      Taro.showToast({ title: '上传失败', icon: 'none' })
+    } finally {
+      Taro.hideLoading()
+      // 清空 input 以便再次选择
+      input.value = ''
+    }
   }
 
   // 上传到主知识库（仅管理员）
@@ -92,44 +157,59 @@ export default function KnowledgePage() {
       return
     }
 
-    Taro.chooseMessageFile({
-      count: 1,
-      type: 'file',
-      extension: ['pdf', 'doc', 'docx', 'txt', 'xls', 'xlsx'],
-      success: async (res) => {
-        const file = res.tempFiles[0]
-        Taro.showLoading({ title: '上传中...' })
-        
-        try {
-          const uploadRes = await Network.uploadFile({
-            url: '/api/knowledge/upload',
-            filePath: file.path,
-            name: 'file',
-            formData: {
-              userId,
-              category: isAdminLibrary ? '法律法规' : '用户上传',
-              isAdminOnly: isAdminLibrary ? 'true' : 'false'
-            }
-          })
+    currentUploadType.current = isAdminLibrary
+
+    if (isMiniApp) {
+      // 小程序端：使用 chooseMessageFile
+      Taro.chooseMessageFile({
+        count: 1,
+        type: 'file',
+        extension: ['pdf', 'doc', 'docx', 'txt', 'xls', 'xlsx'],
+        success: async (res) => {
+          const file = res.tempFiles[0]
+          console.log('小程序选择文件:', file.path, file.size)
           
-          const response = typeof uploadRes.data === 'string' ? JSON.parse(uploadRes.data) : uploadRes.data
-          if (response?.code === 200) {
-            Taro.showToast({ title: '上传成功', icon: 'success' })
-            fetchKnowledgeFiles()
-          } else {
-            Taro.showToast({ title: response?.msg || '上传失败', icon: 'none' })
+          Taro.showLoading({ title: '上传中...' })
+          
+          try {
+            const uploadRes = await Network.uploadFile({
+              url: '/api/knowledge/upload',
+              filePath: file.path,
+              name: 'file',
+              formData: {
+                userId,
+                category: isAdminLibrary ? '法律法规' : '用户上传',
+                isAdminOnly: isAdminLibrary ? 'true' : 'false'
+              }
+            })
+            
+            const response = typeof uploadRes.data === 'string' ? JSON.parse(uploadRes.data) : uploadRes.data
+            console.log('上传结果:', response)
+            
+            if (response?.code === 200) {
+              Taro.showToast({ title: '上传成功', icon: 'success' })
+              fetchKnowledgeFiles()
+            } else {
+              Taro.showToast({ title: response?.msg || '上传失败', icon: 'none' })
+            }
+          } catch (error) {
+            console.error('上传失败:', error)
+            Taro.showToast({ title: '上传失败', icon: 'none' })
+          } finally {
+            Taro.hideLoading()
           }
-        } catch (error) {
-          console.error('上传失败:', error)
-          Taro.showToast({ title: '上传失败', icon: 'none' })
-        } finally {
-          Taro.hideLoading()
+        },
+        fail: (err) => {
+          console.error('选择文件失败:', err)
+          Taro.showToast({ title: '选择文件失败', icon: 'none' })
         }
-      },
-      fail: () => {
-        Taro.showToast({ title: '选择文件失败', icon: 'none' })
+      })
+    } else {
+      // H5 端：触发隐藏的 file input
+      if (fileInputRef.current) {
+        fileInputRef.current.click()
       }
-    })
+    }
   }
 
   const handleDelete = async (fileId: string, isAdminFile: boolean) => {
@@ -146,9 +226,11 @@ export default function KnowledgePage() {
     
     if (!confirmed.confirm) return
 
+    const userId = Taro.getStorageSync('userId')
+    
     try {
       const res = await Network.request({
-        url: `/api/knowledge/files/${fileId}`,
+        url: `/api/knowledge/files/${fileId}?userId=${userId}`,
         method: 'DELETE'
       })
       if (res.data?.code === 200) {
