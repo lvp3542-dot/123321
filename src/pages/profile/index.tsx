@@ -5,17 +5,15 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { User, Building, Building2, Coins, Pencil, Save, Crown, Key, Phone } from 'lucide-react-taro'
+import { User, Coins, Pencil, Save, Crown, Key } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 interface UserProfile {
   id: string
   nick_name: string
   avatar_url: string
-  enterprise_id: string
-  mine_id: string
   is_admin: boolean
-  phone?: string
+  openid?: string
 }
 
 interface UserCredits {
@@ -24,22 +22,18 @@ interface UserCredits {
 
 export default function ProfilePage() {
   const [profile, setProfile] = useState<UserProfile | null>(null)
-  const [credits, setCredits] = useState<UserCredits | null>(null)
+  const [credits] = useState<UserCredits | null>(null)
   const [editing, setEditing] = useState(false)
   const [nickName, setNickName] = useState('')
   const [loading, setLoading] = useState(false)
   const [openid, setOpenid] = useState('')
-  const [userPhone, setUserPhone] = useState('')
 
   useEffect(() => {
     loadUserData()
-    // 从本地存储获取 openid 和 phone
+    // 从本地存储获取 openid
     const userInfo = Taro.getStorageSync('userInfo')
     if (userInfo?.openid) {
       setOpenid(userInfo.openid)
-    }
-    if (userInfo?.phone) {
-      setUserPhone(userInfo.phone)
     }
   }, [])
 
@@ -52,23 +46,25 @@ export default function ProfilePage() {
     }
 
     try {
-      // 获取用户资料
-      const profileRes = await Network.request({
-        url: `/api/auth/profile?userId=${userId}`,
+      // 获取用户信息
+      const res = await Network.request({
+        url: `/api/auth/user-info?userId=${userId}`,
         method: 'GET'
       })
-      if (profileRes.data?.data) {
-        setProfile(profileRes.data.data)
-        setNickName(profileRes.data.data.nick_name || '')
-      }
-
-      // 获取积分余额
-      const creditsRes = await Network.request({
-        url: '/api/credits/balance',
-        method: 'GET'
-      })
-      if (creditsRes.data?.data) {
-        setCredits(creditsRes.data.data)
+      
+      console.log('user-info response:', res.data)
+      
+      if (res.data?.data) {
+        setProfile(res.data.data)
+        setNickName(res.data.data.nickName || '')
+        if (res.data.data.openid) {
+          setOpenid(res.data.data.openid)
+        }
+        // 更新本地存储的积分
+        const userInfo = Taro.getStorageSync('userInfo') || {}
+        userInfo.credits = res.data.data.credits || 0
+        userInfo.isAdmin = res.data.data.isAdmin || false
+        Taro.setStorageSync('userInfo', userInfo)
       }
     } catch (error) {
       console.error('获取用户数据失败:', error)
@@ -166,7 +162,7 @@ export default function ProfilePage() {
                 </View>
               </View>
 
-              {/* 昵称 */}
+              {/* 昵称和管理员标识 */}
               <View className="flex-1">
                 {editing ? (
                   <View className="flex items-center gap-2">
@@ -182,7 +178,7 @@ export default function ProfilePage() {
                   </View>
                 ) : (
                   <View className="flex items-center gap-2" onClick={() => setEditing(true)}>
-                    <Text className="text-lg font-medium">{profile?.nick_name || '未设置昵称'}</Text>
+                    <Text className="text-lg font-medium">{profile?.nick_name || '微信用户'}</Text>
                     <Pencil size={16} color="#999" />
                   </View>
                 )}
@@ -202,34 +198,16 @@ export default function ProfilePage() {
       {/* 基本信息 */}
       <Card className="mx-4 mt-4">
         <CardHeader>
-          <CardTitle>基本信息</CardTitle>
+          <CardTitle>账户信息</CardTitle>
         </CardHeader>
         <CardContent className="p-4">
           <View className="space-y-4">
-            {/* 所属企业 */}
-            <View className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-              <Building size={20} color="#666" />
-              <Text className="text-gray-500">所属企业</Text>
-              <Text className="flex-1 text-right font-medium">
-                {profile?.enterprise_id || '未设置'}
-              </Text>
-            </View>
-
-            {/* 所属矿井 */}
-            <View className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-              <Building2 size={20} color="#666" />
-              <Text className="text-gray-500">所属矿井</Text>
-              <Text className="flex-1 text-right font-medium">
-                {profile?.mine_id || '未设置'}
-              </Text>
-            </View>
-
             {/* 积分余额 */}
             <View className="flex items-center gap-3 p-3 bg-blue-50 rounded-lg">
               <Coins size={20} color="#1890ff" />
               <Text className="text-gray-500">积分余额</Text>
               <Text className="flex-1 text-right font-medium text-blue-600">
-                {credits?.balance || 0}
+                {profile?.openid ? credits?.balance || 500 : 0}
               </Text>
             </View>
 
@@ -241,17 +219,6 @@ export default function ProfilePage() {
                 {openid || '未获取'}
               </Text>
             </View>
-
-            {/* 手机号 */}
-            {(userPhone || profile?.phone) && (
-              <View className="flex items-center gap-3 p-3 bg-green-50 rounded-lg">
-                <Phone size={20} color="#52c41a" />
-                <Text className="text-gray-500">手机号</Text>
-                <Text className="flex-1 text-right font-medium text-green-600">
-                  {userPhone || profile?.phone || '未绑定'}
-                </Text>
-              </View>
-            )}
           </View>
         </CardContent>
       </Card>
@@ -282,7 +249,7 @@ export default function ProfilePage() {
       {/* 提示 */}
       <View className="mx-4 mt-6 p-4 bg-gray-100 rounded-lg">
         <Text className="text-sm text-gray-500">
-          提示：点击头像可更换头像，点击昵称可修改昵称。企业/矿井信息需联系管理员修改。
+          提示：点击头像可更换头像，点击昵称可修改昵称。
         </Text>
       </View>
     </View>
