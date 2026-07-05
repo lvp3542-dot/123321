@@ -6,7 +6,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { 
   ArrowLeft, Users, FileText, ChartBarBig, Upload, Trash2, 
-  Shield, Search, Gift, Crown, CircleAlert, Database, MessageSquare, TrendingUp, FileCheck
+  Shield, Search, Gift, Crown, CircleAlert, Database, MessageSquare, TrendingUp
 } from 'lucide-react-taro'
 import { Network } from '@/network'
 
@@ -464,14 +464,6 @@ export default function AdminPage() {
                         <MessageSquare size={24} color="#3B82F6" />
                         <Text className="ml-3 text-slate-800 font-medium">用户反馈管理</Text>
                         <Text className="ml-auto text-xs text-slate-500">查看投诉建议</Text>
-                      </View>
-                      <View 
-                        className="flex flex-row items-center bg-emerald-50 px-4 py-3 rounded-xl"
-                        onClick={() => Taro.navigateTo({ url: '/pages/admin-exemption/index' })}
-                      >
-                        <FileCheck size={24} color="#10B981" />
-                        <Text className="ml-3 text-slate-800 font-medium">免责条款管理</Text>
-                        <Text className="ml-auto text-xs text-slate-500">发布免责声明</Text>
                       </View>
                     </View>
                   </CardContent>
