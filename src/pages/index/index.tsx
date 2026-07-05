@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Mic, Shield, Gift, Copy, MessageCircle, Settings, Upload, BookOpen, FileText, ChartBarBig, CircleAlert, GraduationCap, Check, Search, MicOff } from 'lucide-react-taro'
 import { Network } from '@/network'
-import './index.scss'
 
 // 快捷操作按钮配置
 const QUICK_ACTIONS = [
