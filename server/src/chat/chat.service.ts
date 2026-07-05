@@ -222,7 +222,32 @@ export class ChatService {
   private recognizeIntent(message: string, slotState: SlotState): IntentType {
     const lowerMessage = message.toLowerCase();
     
-    // 如果当前正在进行槽位填充，保持当前意图（避免上下文丢失）
+    // 首先检查是否有明确的意图切换关键词（优先级最高）
+    // 培训录入关键词 - 明确表达培训意图时，强制切换
+    if (lowerMessage.includes('培训') || lowerMessage.includes('学习')) {
+      if (lowerMessage.includes('查询') || lowerMessage.includes('查看')) {
+        return 'query_training';
+      }
+      return 'training_record';
+    }
+    
+    // 隐患录入关键词 - 明确表达隐患意图时，强制切换
+    if (lowerMessage.includes('隐患')) {
+      if (lowerMessage.includes('查询') || lowerMessage.includes('查看') || lowerMessage.includes('搜索')) {
+        return 'query_hazard';
+      }
+      if (lowerMessage.includes('整改')) {
+        return 'rectification';
+      }
+      return 'hazard_record';
+    }
+    
+    // 报告生成关键词 - 明确表达报告意图时，强制切换
+    if (lowerMessage.includes('报告') || lowerMessage.includes('生成报告')) {
+      return 'generate_report';
+    }
+    
+    // 如果当前正在进行槽位填充，且没有明确意图切换，保持当前意图（避免上下文丢失）
     if (slotState.currentIntent && 
         slotState.currentStep !== 'init' && 
         slotState.currentStep !== 'done' &&
@@ -243,31 +268,12 @@ export class ChatService {
       return (slotState.currentIntent as IntentType) || 'unknown';
     }
 
-    // 隐患录入关键词
-    if (lowerMessage.includes('隐患') || lowerMessage.includes('检查') || lowerMessage.includes('问题')) {
-      if (lowerMessage.includes('查询') || lowerMessage.includes('查看') || lowerMessage.includes('搜索')) {
-        return 'query_hazard';
-      }
-      if (lowerMessage.includes('整改')) {
-        return 'rectification';
-      }
-      return 'hazard_record';
-    }
-    
     // 隐患描述关键词（直接包含隐患类型关键词）
     const hazardKeywords = ['瓦斯超限', '瓦斯', '锚杆失效', '锚杆松动', '顶板', '风量不足', '皮带断裂', '电缆破损', '透水', '火灾', '机电', '运输'];
     for (const keyword of hazardKeywords) {
       if (lowerMessage.includes(keyword)) {
         return 'hazard_record';
       }
-    }
-
-    // 培训录入关键词
-    if (lowerMessage.includes('培训') || lowerMessage.includes('学习')) {
-      if (lowerMessage.includes('查询') || lowerMessage.includes('查看')) {
-        return 'query_training';
-      }
-      return 'training_record';
     }
 
     // 报告生成关键词
@@ -774,10 +780,10 @@ Step 2: 用户回答后，直接确认信息并录入，不再追问等级、类
     if (slotState.currentIntent === 'training_record' && slotState.trainingDate && slotState.trainingContent && slotState.trainingParticipantCount) {
       const { data, error } = await supabase.from('trainings').insert({
         user_id: userId,
-        date: slotState.trainingDate,
-        location: slotState.trainingLocation,
+        title: slotState.trainingContent, // 培训内容作为标题
         content: slotState.trainingContent,
-        participant_count: slotState.trainingParticipantCount,
+        training_date: slotState.trainingDate,
+        participants: slotState.trainingParticipantCount,
       }).select('id').single();
 
       if (error) {
