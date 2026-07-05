@@ -1,67 +1,70 @@
 import { useState, useEffect } from 'react'
-import Taro from '@tarojs/taro'
 import { View, Text, ScrollView } from '@tarojs/components'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Mic, Shield, Gift, Copy, MessageCircle, Settings, Upload, BookOpen, FileText, ChartBarBig, CircleAlert, GraduationCap, Check, Search, MicOff } from 'lucide-react-taro'
+import Taro from '@tarojs/taro'
+import { Button } from '@/components/ui/button'
+import {
+  Shield, Mic, MicOff, Send, Copy, Gift,
+  FileText, Upload, Settings
+} from 'lucide-react-taro'
 import { Network } from '@/network'
 
-// 快捷操作按钮配置
+// 定义快捷操作
 const QUICK_ACTIONS = [
-  { id: 'hazard', label: '隐患录入', icon: CircleAlert, color: '#EF4444' },
-  { id: 'training', label: '培训录入', icon: GraduationCap, color: '#22C55E' },
-  { id: 'rectify', label: '整改记录', icon: Check, color: '#3B82F6' },
-  { id: 'query', label: '查询台账', icon: Search, color: '#8B5CF6' },
-  { id: 'report', label: '生成报告', icon: FileText, color: '#F97316' },
-  { id: 'stats', label: '数据统计', icon: ChartBarBig, color: '#06B6D4' }
+  { id: 'hazard', label: '隐患录入', color: '#EF4444' },
+  { id: 'training', label: '培训录入', color: '#3B82F6' },
+  { id: 'rectify', label: '整改记录', color: '#10B981' },
+  { id: 'query', label: '查询台账', color: '#8B5CF6' },
+  { id: 'report', label: '生成报告', color: '#F59E0B' },
+  { id: 'stats', label: '数据统计', color: '#6366F1' }
 ]
 
-interface Message {
-  role: 'user' | 'assistant'
-  content: string
-  confirmData?: Record<string, unknown>
-}
+// 底部功能栏
+const BOTTOM_ACTIONS = [
+  { id: 'batch', label: '批量录入', icon: Upload },
+  { id: 'knowledge', label: '知识库', icon: FileText },
+  { id: 'credits', label: '积分', icon: Gift },
+  { id: 'settings', label: '设置', icon: Settings }
+]
 
 export default function Index() {
-  const [messages, setMessages] = useState<Message[]>([
+  const [messages, setMessages] = useState<Array<{
+    role: 'user' | 'assistant'
+    content: string
+    confirmData?: any
+  }>>([
     {
       role: 'assistant',
-      content: '您好！我是煤矿安全管理助手。请问您需要：\n1. 录入隐患信息\n2. 录入培训记录\n3. 查询台账\n4. 生成安全报告\n\n请直接告诉我您的需求，我会一步步引导您完成操作。'
+      content: '您好！我是煤矿安全管理助手，请告诉我您需要做什么：\n\n• 录入隐患\n• 录入培训记录\n• 录入整改记录\n• 查询台账\n• 生成安全报告'
     }
   ])
   const [inputText, setInputText] = useState('')
   const [loading, setLoading] = useState(false)
-  const [creditBalance, setCreditBalance] = useState(500)
+  const [creditBalance, setCreditBalance] = useState(0)
   const [isRecording, setIsRecording] = useState(false)
+  const [userId, setUserId] = useState('')
 
   useEffect(() => {
-    // 获取用户信息和积分余额
-    const userId = Taro.getStorageSync('userId')
-    if (userId) {
-      fetchCreditBalance(userId)
+    const storedUserId = Taro.getStorageSync('userId')
+    if (storedUserId) {
+      setUserId(storedUserId)
+      fetchBalance(storedUserId)
     }
   }, [])
 
-  const fetchCreditBalance = async (userId: string) => {
+  const fetchBalance = async (uid: string) => {
     try {
-      const res = await Network.request({
-        url: `/api/credits/balance/${userId}`
-      })
+      const res = await Network.request({ url: `/api/credits/balance?userId=${uid}` })
       console.log('积分余额响应:', res.data)
-      const data = res.data as { data?: { balance?: number }; balance?: number }
-      const balance = data.data?.balance ?? data.balance ?? 500
+      const balance = res.data?.data?.balance || res.data?.balance || 0
       setCreditBalance(balance)
-    } catch (error) {
-      console.error('获取积分余额失败:', error)
+    } catch (e) {
+      console.error('获取积分失败:', e)
     }
   }
 
   const sendMessage = async () => {
-    if (!inputText.trim()) return
-    if (creditBalance <= 0) {
-      Taro.showToast({ title: '积分不足，请充值', icon: 'none' })
-      return
-    }
+    if (!inputText.trim() || loading) return
 
     const userMessage = inputText.trim()
     setInputText('')
@@ -69,28 +72,26 @@ export default function Index() {
     setLoading(true)
 
     try {
-      const userId = Taro.getStorageSync('userId') || 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'
       const res = await Network.request({
         url: '/api/chat/message',
         method: 'POST',
         data: { userId, message: userMessage }
       })
       console.log('对话响应:', res.data)
-      
-      const data = res.data as { data?: { reply?: string; confirmData?: Record<string, unknown> }; reply?: string; confirmData?: Record<string, unknown> }
-      const reply = data.data?.reply ?? data.reply ?? '服务暂时不可用'
-      const confirmData = data.data?.confirmData ?? data.confirmData
-      
+
+      const response = res.data
       setMessages(prev => [...prev, {
         role: 'assistant',
-        content: reply,
-        confirmData
+        content: response.message || '抱歉，我暂时无法处理您的请求。',
+        confirmData: response.confirmData
       }])
-      
-      fetchCreditBalance(userId)
-    } catch (error) {
-      console.error('发送消息失败:', error)
-      Taro.showToast({ title: '发送失败', icon: 'error' })
+
+      // 更新积分余额
+      if (response.balance) {
+        setCreditBalance(response.balance)
+      }
+    } catch (e) {
+      console.error('发送消息失败:', e)
       setMessages(prev => [...prev, {
         role: 'assistant',
         content: '抱歉，服务暂时不可用，请稍后再试。'
@@ -101,16 +102,20 @@ export default function Index() {
   }
 
   const handleQuickAction = (actionId: string) => {
-    const prompts: Record<string, string> = {
-      hazard: '我想录入一条隐患',
+    const prompts = {
+      hazard: '我想录入一条隐患记录',
       training: '我想录入一条培训记录',
-      rectify: '我想记录一条隐患的整改情况',
-      query: '我想查询台账',
-      report: '我想生成一份安全报告',
+      rectify: '我想录入一条整改记录',
+      query: '我想查询台账数据',
+      report: '请帮我生成安全报告',
       stats: '我想查看数据统计'
     }
     setInputText(prompts[actionId] || '')
     setTimeout(() => sendMessage(), 100)
+  }
+
+  const goToCredits = () => {
+    Taro.navigateTo({ url: '/pages/credits/index' })
   }
 
   const handleConfirm = () => {
@@ -119,8 +124,8 @@ export default function Index() {
   }
 
   const handleModify = () => {
-    setInputText('我需要修改，')
-    Taro.showToast({ title: '请输入修改内容', icon: 'none' })
+    setInputText('我需要修改')
+    setTimeout(() => sendMessage(), 100)
   }
 
   const handleCancel = () => {
@@ -128,54 +133,23 @@ export default function Index() {
     setTimeout(() => sendMessage(), 100)
   }
 
-  const startRecording = () => {
-    const isWeapp = Taro.getEnv() === Taro.ENV_TYPE.WEAPP
-    if (!isWeapp) {
-      Taro.showToast({ title: '语音功能仅在小程序中可用', icon: 'none' })
-      return
-    }
-    
-    setIsRecording(true)
-    const recorderManager = Taro.getRecorderManager()
-    recorderManager.start({
-      format: 'mp3',
-      duration: 60000
+  const copyToClipboard = (text: string) => {
+    Taro.setClipboardData({ data: text }).then(() => {
+      Taro.showToast({ title: '已复制', icon: 'success' })
     })
+  }
+
+  const startRecording = () => {
+    setIsRecording(true)
+    Taro.showToast({ title: '开始录音...', icon: 'none' })
   }
 
   const stopRecording = () => {
     setIsRecording(false)
-    const recorderManager = Taro.getRecorderManager()
-    recorderManager.stop()
+    Taro.showToast({ title: '录音结束', icon: 'none' })
   }
 
-  const copyToClipboard = (text: string) => {
-    Taro.setClipboardData({
-      data: text,
-      success: () => {
-        Taro.showToast({ title: '已复制', icon: 'success' })
-      }
-    })
-  }
-
-  const goToCredits = () => {
-    Taro.navigateTo({ url: '/pages/credits/index' })
-  }
-
-  const goToBatchImport = () => {
-    Taro.navigateTo({ url: '/pages/batch-import/index' })
-  }
-
-  const goToKnowledge = () => {
-    Taro.navigateTo({ url: '/pages/knowledge/index' })
-  }
-
-  const goToSettings = () => {
-    Taro.navigateTo({ url: '/pages/settings/index' })
-  }
-
-  // 渲染消息气泡
-  const renderMessage = (msg: Message) => {
+  const renderMessage = (msg: any) => {
     if (msg.role === 'user') {
       return (
         <View className="flex justify-end mb-4">
@@ -186,11 +160,9 @@ export default function Index() {
       )
     }
 
-    // 助手消息
     return (
       <View className="flex justify-start mb-4">
         <View className="max-w-[85%] bg-white rounded-2xl px-4 py-3 shadow-sm border border-gray-100">
-          {/* 助手标识 */}
           <View className="flex items-center mb-2">
             <View className="w-8 h-8 rounded-full bg-[#1E3A5F] flex items-center justify-center mr-2">
               <Text className="text-white text-sm font-bold">AI</Text>
@@ -198,10 +170,8 @@ export default function Index() {
             <Text className="text-sm text-gray-500">安全管理助手</Text>
           </View>
           
-          {/* 消息内容 */}
           <Text className="block text-base text-gray-800 leading-relaxed">{msg.content}</Text>
           
-          {/* 如果有待确认数据，显示确认按钮 */}
           {msg.confirmData && (
             <View className="mt-4 pt-3 border-t border-gray-200">
               <Text className="block text-sm text-gray-600 mb-3">请确认以上信息：</Text>
@@ -219,7 +189,6 @@ export default function Index() {
             </View>
           )}
           
-          {/* 一键复制按钮 */}
           <View className="mt-2 flex justify-end">
             <View 
               className="flex items-center px-2 py-1 rounded bg-gray-100"
@@ -234,10 +203,28 @@ export default function Index() {
     )
   }
 
+  // 底部区域总高度计算：快捷操作约55px + 输入区域约62px + 功能栏约44px = 约161px
+  // 加上 TabBar 约50px = 约211px
+  const BOTTOM_HEIGHT = '230px' // 底部固定区域高度 + TabBar
+
   return (
-    <View className="flex flex-col h-screen bg-[#F5F5F5]">
-      {/* 顶部导航栏 - 固定高度 */}
-      <View className="bg-[#1E3A5F] px-4 py-3 flex items-center justify-between" style={{ height: '52px' }}>
+    <View style={{ height: '100vh', backgroundColor: '#F5F5F5', position: 'relative' }}>
+      {/* 顶部导航栏 - 固定 */}
+      <View 
+        style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: '52px',
+          backgroundColor: '#1E3A5F',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '0 16px',
+          zIndex: 100
+        }}
+      >
         <View className="flex items-center">
           <View className="w-10 h-10 rounded-full bg-white flex items-center justify-center mr-2">
             <Shield size={24} color="#1E3A5F" />
@@ -250,15 +237,19 @@ export default function Index() {
         </View>
       </View>
 
-      {/* 消息列表区域 - 使用 style 设置高度，确保滚动正常 */}
+      {/* 消息列表区域 - 添加顶部和底部 padding 避免被固定元素遮挡 */}
       <ScrollView
         scrollY
-        style={{ flex: 1, paddingLeft: '16px', paddingRight: '16px', paddingTop: '8px', paddingBottom: '8px' }}
+        style={{
+          marginTop: '52px', // 顶部导航栏高度
+          marginBottom: BOTTOM_HEIGHT, // 底部固定区域高度
+          padding: '16px',
+          height: `calc(100vh - 52px - ${BOTTOM_HEIGHT})`
+        }}
         scrollWithAnimation
       >
         {messages.map(msg => renderMessage(msg))}
         
-        {/* 加载状态 */}
         {loading && (
           <View className="flex justify-start mb-4">
             <View className="bg-white rounded-2xl px-4 py-3 shadow-sm">
@@ -267,16 +258,20 @@ export default function Index() {
           </View>
         )}
         
-        {/* 底部留白，确保最后一条消息能完整显示 */}
         <View style={{ height: '20px' }} />
       </ScrollView>
 
-      {/* 底部区域 - 使用 flex，不用 fixed */}
-      <View style={{
-        backgroundColor: '#fff',
-        borderTop: '1px solid #E5E5E5',
-        paddingBottom: 'env(safe-area-inset-bottom)'
-      }}
+      {/* 底部区域 - 固定在 TabBar 上方 */}
+      <View 
+        style={{
+          position: 'fixed',
+          bottom: '50px', // TabBar 高度
+          left: 0,
+          right: 0,
+          backgroundColor: '#fff',
+          borderTop: '1px solid #E5E5E5',
+          zIndex: 99
+        }}
       >
         {/* 快捷操作按钮 */}
         <View style={{
@@ -333,7 +328,6 @@ export default function Index() {
           padding: '10px 12px'
         }}
         >
-          {/* 语音按钮 */}
           <View
             style={{
               width: '42px',
@@ -350,37 +344,29 @@ export default function Index() {
             {isRecording ? <MicOff size={20} color="#fff" /> : <Mic size={20} color="#666" />}
           </View>
 
-          {/* 输入框 */}
-          <View style={{
-            flex: 1,
-            backgroundColor: '#F5F5F5',
-            borderRadius: '21px',
-            padding: '8px 16px'
-          }}
-          >
+          {/* 输入框 - 使用 Input 组件 */}
             <Input
-              style={{ width: '100%', fontSize: '15px', backgroundColor: 'transparent' }}
-              placeholder="输入消息或点击上方快捷操作..."
+              className="flex-1 bg-[#F5F5F5] rounded-full border-none px-4 py-2"
+              placeholder="输入消息或点击快捷操作..."
               value={inputText}
-              onInput={(e) => setInputText(e.detail.value)}
+              onInput={e => setInputText(e.detail.value)}
+              onConfirm={sendMessage}
             />
-          </View>
 
-          {/* 发送按钮 */}
           <View
             style={{
               width: '42px',
               height: '42px',
               borderRadius: '50%',
-              backgroundColor: '#1E3A5F',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              backgroundColor: '#1E3A5F',
               marginLeft: '8px'
             }}
             onClick={sendMessage}
           >
-            <MessageCircle size={20} color="#fff" />
+            <Send size={20} color="#fff" />
           </View>
         </View>
 
@@ -389,40 +375,36 @@ export default function Index() {
           display: 'flex',
           flexDirection: 'row',
           justifyContent: 'space-around',
-          alignItems: 'center',
           padding: '8px 16px',
-          backgroundColor: '#FAFAFA',
-          borderTop: '1px solid #E5E5E5'
+          backgroundColor: '#FAFAFA'
         }}
         >
-          <View
-            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}
-            onClick={goToBatchImport}
-          >
-            <Upload size={18} color="#666" />
-            <Text style={{ fontSize: '11px', color: '#666', marginTop: '2px' }}>批量录入</Text>
-          </View>
-          <View
-            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}
-            onClick={goToKnowledge}
-          >
-            <BookOpen size={18} color="#666" />
-            <Text style={{ fontSize: '11px', color: '#666', marginTop: '2px' }}>知识库</Text>
-          </View>
-          <View
-            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}
-            onClick={goToCredits}
-          >
-            <Gift size={18} color="#F97316" />
-            <Text style={{ fontSize: '11px', color: '#666', marginTop: '2px' }}>积分</Text>
-          </View>
-          <View
-            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}
-            onClick={goToSettings}
-          >
-            <Settings size={18} color="#666" />
-            <Text style={{ fontSize: '11px', color: '#666', marginTop: '2px' }}>设置</Text>
-          </View>
+          {BOTTOM_ACTIONS.map(action => (
+            <View
+              key={action.id}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center'
+              }}
+              onClick={() => {
+                if (action.id === 'batch') {
+                  Taro.navigateTo({ url: '/pages/batch-import/index' })
+                } else if (action.id === 'knowledge') {
+                  Taro.navigateTo({ url: '/pages/knowledge/index' })
+                } else if (action.id === 'credits') {
+                  Taro.navigateTo({ url: '/pages/credits/index' })
+                } else if (action.id === 'settings') {
+                  Taro.navigateTo({ url: '/pages/settings/index' })
+                }
+              }}
+            >
+              <action.icon size={18} color="#666" />
+              <Text style={{ fontSize: '11px', color: '#666', marginTop: '2px' }}>
+                {action.label}
+              </Text>
+            </View>
+          ))}
         </View>
       </View>
     </View>
