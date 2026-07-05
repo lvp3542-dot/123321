@@ -9,11 +9,24 @@ export class AuthController {
    * 微信小程序登录
    * 前端调用 wx.login() 获取 code，然后发送到后端
    * 后端用 code 换取 openid，自动注册/登录
+   * 同时校验设备ID，防止同一设备批量注册
    */
   @Post('wx-login')
   @HttpCode(HttpStatus.OK)
-  async wxLogin(@Body() body: { code: string; nickName?: string; avatarUrl?: string }) {
-    const result = await this.authService.wxLogin(body.code, body.nickName, body.avatarUrl);
+  async wxLogin(
+    @Body() body: { 
+      code: string; 
+      nickName?: string; 
+      avatarUrl?: string;
+      deviceId?: string; // 设备ID，用于防批量注册
+    }
+  ) {
+    const result = await this.authService.wxLogin(
+      body.code, 
+      body.nickName, 
+      body.avatarUrl,
+      body.deviceId
+    );
     return { code: 200, msg: '登录成功', data: result };
   }
 

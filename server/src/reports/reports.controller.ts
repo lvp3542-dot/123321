@@ -1,5 +1,6 @@
-import { Controller, Get, Post, Body, Param, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ReportsService } from './reports.service';
+import { RateLimitGuard } from '@/security/security.guard';
 
 @Controller('reports')
 export class ReportsController {
@@ -18,6 +19,7 @@ export class ReportsController {
   }
 
   @Post('generate')
+  @UseGuards(RateLimitGuard) // 添加频率限制守卫，防止报告生成接口被刷
   async generate(@Body() body: {
     title: string;
     type: string;

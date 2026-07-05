@@ -267,35 +267,52 @@ export class ChatService {
 当前对话状态：
 - 当前步骤：${slotState.currentStep || '初始'}
 - 期望输入：${slotState.expectingInput || '无'}
-${slotState.hazardType ? `- 已记录隐患类型：${slotState.hazardType}` : ''}
-${slotState.hazardLevel ? `- 已记录隐患等级：${slotState.hazardLevel}` : ''}
-${slotState.hazardLocation ? `- 已记录隐患位置：${slotState.hazardLocation}` : ''}
-${slotState.hazardDescription ? `- 已记录隐患描述：${slotState.hazardDescription}` : ''}
-${slotState.inspectionSource ? `- 已记录检查来源：${slotState.inspectionSource}` : ''}
-${slotState.inspectionDate ? `- 已记录检查日期：${slotState.inspectionDate}` : ''}
+${slotState.inspectionSource ? `- 已记录检查来源：${slotState.inspectionSource}` : '- 检查来源：待收集（唯一必问）'}
+${slotState.inspectionDate ? `- 已记录检查时间：${slotState.inspectionDate}` : '- 检查时间：待收集（可选，默认今天）'}
+${slotState.hazardType ? `- AI推断隐患类型：${slotState.hazardType}` : ''}
+${slotState.hazardLevel ? `- AI判断隐患等级：${slotState.hazardLevel}` : ''}
+${slotState.hazardLocation ? `- 提取隐患位置：${slotState.hazardLocation}` : ''}
+${slotState.hazardDescription ? `- 提取隐患描述：${slotState.hazardDescription}` : ''}
 ${slotState.trainingDate ? `- 已记录培训时间：${slotState.trainingDate}` : ''}
 ${slotState.trainingLocation ? `- 已记录培训地点：${slotState.trainingLocation}` : ''}
 ${slotState.trainingContent ? `- 已记录培训内容：${slotState.trainingContent}` : ''}
 ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.trainingParticipantCount}人` : ''}
 
 你的职责：
-1. 隐患录入：引导用户录入隐患信息（类型、等级、位置、描述、整改期限、检查来源）
+1. 隐患录入：【极简流程】只问2个关键问题，AI自动判断其他信息
 2. 培训录入：引导用户录入培训信息（时间、地点、内容、人数）
 3. 整改记录：引导用户记录整改进度和措施
 4. 数据查询：帮助用户查询隐患、培训记录
 5. 报告生成：基于数据生成安全报告
 
+【核心原则：极简录入】
+隐患录入只需收集2个关键信息：
+1. 检查来源（应急局/矿山安全监察局/上级公司/自查）
+2. 检查时间（用户说"昨天"、"今天"时自动转换）
+
+其余信息全部由AI自动判断：
+- 隐患类型：从描述推断（锚杆失效→顶板，瓦斯超限→瓦斯，皮带断裂→运输等）
+- 隐患等级：根据煤矿重大隐患判定标准自动判断（锚杆失效=一般，瓦斯超限=重大）
+- 隐患位置：从描述提取（如"运输顺槽100米处")
+- 隐患描述：从描述提取
+
+【录入流程】
+用户说"录入隐患"或描述隐患时：
+Step 1: 询问检查来源（只需一句话："请问检查来源是？应急局、矿山安全监察局、上级公司、还是自查？"）
+Step 2: 用户回答后，直接确认信息并录入，不再追问等级、类型等
+
 回复要求：
 - 温和、友好、专业
-- 每次回复只问一个问题，不要一次性问太多
-- **不要重复询问已经收集的信息**
-- 用户确认数据后再录入
-- 如果信息不完整，引导用户补充缺少的信息
+- 【极其重要】隐患录入最多只问2个问题！不要追问等级、类型、位置
+- AI自动推断隐患类型和等级
+- 用户描述中隐含的信息直接提取，不要重复询问
 - 当用户提到相对时间，自动转换为具体日期，不要重复询问
-- 当用户回答确认信息（如说"顶板"确认类型），直接更新状态，不要当成新意图
+- 确认信息后立即录入，不要反复确认
 
-隐患类型：通风、瓦斯、水害、火灾、顶板、机电、运输、其他
-隐患等级：重大隐患（根据判定标准）、一般隐患
+隐患类型（AI自动判断）：通风、瓦斯、水害、火灾、顶板、机电、运输、其他
+隐患等级（AI自动判断）：
+- 重大隐患：瓦斯超限、水淹巷道、火灾、大面积顶板冒落等
+- 一般隐患：锚杆失效、皮带磨损、局部风量不足等
 检查来源：应急局、矿山安全监察局、上级公司、自查`;
   }
 
@@ -477,12 +494,38 @@ ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.tr
         }
       }
       
-      // 隐患等级识别
+      // 隐患等级识别 - AI自动判断（不需要用户说"一般"或"重大")
       if (!slotState.hazardLevel) {
-        if (lowerMessage.includes('重大') || lowerMessage.includes('严重')) {
-          updated.hazardLevel = '重大隐患';
-        } else if (lowerMessage.includes('一般')) {
-          updated.hazardLevel = '一般隐患';
+        // 重大隐患判定标准（根据煤矿安全规程）
+        const majorHazardKeywords = [
+          '瓦斯超限', '瓦斯爆炸', '瓦斯积聚', '瓦斯浓度超标',
+          '透水', '淹井', '水淹巷道', '重大水害',
+          '火灾', '井下火灾', '自燃', '明火作业',
+          '大面积冒顶', '顶板大面积冒落', '严重顶板',
+          '主通风机故障', '全矿井停风', '无风作业',
+          '跑车', '斜井跑车', '重大运输事故',
+          '井下停电', '主排水故障',
+        ];
+        
+        // 一般隐患关键词
+        const generalHazardKeywords = [
+          '锚杆失效', '锚杆松动', '局部顶板', '网片破损',
+          '皮带磨损', '皮带跑偏', '局部风量不足',
+          '电缆破损', '开关故障', '照明不足',
+          '护栏缺失', '警示牌缺失', '通道不畅',
+        ];
+        
+        // 先检查是否包含重大隐患关键词
+        for (const keyword of majorHazardKeywords) {
+          if (lowerMessage.includes(keyword)) {
+            updated.hazardLevel = '重大隐患';
+            break;
+          }
+        }
+        
+        // 如果不是重大隐患，默认为一般隐患
+        if (!updated.hazardLevel) {
+          updated.hazardLevel = '一般隐患'; // 默认一般隐患
         }
       }
       

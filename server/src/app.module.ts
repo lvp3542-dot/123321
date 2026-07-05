@@ -10,9 +10,13 @@ import { CreditsModule } from '@/credits/credits.module';
 import { ChatModule } from '@/chat/chat.module';
 import { KnowledgeModule } from '@/knowledge/knowledge.module';
 import { AdminModule } from '@/admin/admin.module';
+import { FeedbackModule } from '@/feedback/feedback.module';
+import { ExemptionModule } from '@/exemption/exemption.module';
+import { SecurityModule } from '@/security/security.module';
 
 @Module({
   imports: [
+    SecurityModule,
     AuthModule,
     HazardsModule,
     TrainingsModule,
@@ -22,6 +26,8 @@ import { AdminModule } from '@/admin/admin.module';
     ChatModule,
     KnowledgeModule,
     AdminModule,
+    FeedbackModule,
+    ExemptionModule,
   ],
   controllers: [AppController],
   providers: [AppService],

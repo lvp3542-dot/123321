@@ -5,6 +5,10 @@ import { getSupabaseClient } from '@/storage/supabase-client';
 const WX_APPID = process.env.WX_APPID || '';
 const WX_SECRET = process.env.WX_SECRET || '';
 
+// 设备限制配置
+const MAX_ACCOUNTS_PER_DEVICE = 3; // 同一设备最多注册3个账号
+const DEVICE_COOLDOWN_HOURS = 24; // 24小时冷却期
+
 @Injectable()
 export class AuthService {
   
@@ -13,9 +17,10 @@ export class AuthService {
    * 1. 用 code 换取 openid
    * 2. 根据 openid 查找或创建用户
    * 3. 新用户赠送500积分（每个 openid 只能获得一次）
-   * 4. 返回用户信息和积分余额
+   * 4. 校验设备ID，防止同一设备批量注册
+   * 5. 返回用户信息和积分余额
    */
-  async wxLogin(code: string, nickName?: string, avatarUrl?: string) {
+  async wxLogin(code: string, nickName?: string, avatarUrl?: string, deviceId?: string) {
     const client = getSupabaseClient();
     
     // 1. 调用微信 API 获取 openid
@@ -32,8 +37,16 @@ export class AuthService {
       console.error('Query profile error:', queryError);
     }
     
-    // 3. 如果用户不存在，创建新用户并赠送积分
+    // 3. 如果用户不存在，创建新用户
     if (!existingProfile) {
+      // 设备限制校验（防止同一设备批量注册薅积分）
+      if (deviceId) {
+        const deviceCheck = await this.checkDeviceLimit(client, deviceId);
+        if (!deviceCheck.allowed) {
+          throw new BadRequestException(deviceCheck.reason || '该设备注册次数过多，请24小时后再试');
+        }
+      }
+      
       const { data: newProfile, error: createError } = await client
         .from('profiles')
         .insert({
@@ -41,6 +54,7 @@ export class AuthService {
           nick_name: nickName || '微信用户',
           avatar_url: avatarUrl,
           is_admin: false,
+          device_id: deviceId || null,
         })
         .select()
         .single();
@@ -78,6 +92,48 @@ export class AuthService {
       isAdmin: existingProfile.is_admin || false,
       credits: creditData?.balance || 0,
     };
+  }
+  
+  /**
+   * 设备限制校验（防止同一设备批量注册）
+   */
+  private async checkDeviceLimit(client: any, deviceId: string): Promise<{ allowed: boolean; reason?: string }> {
+    // 查询该设备已注册的账号数量
+    const { data: deviceUsers, error } = await client
+      .from('profiles')
+      .select('id, created_at')
+      .eq('device_id', deviceId)
+      .order('created_at', { ascending: false });
+    
+    if (error) {
+      console.error('Check device limit error:', error);
+      return { allowed: true }; // 查询失败时允许继续，避免阻塞正常用户
+    }
+    
+    if (!deviceUsers || deviceUsers.length === 0) {
+      return { allowed: true };
+    }
+    
+    // 检查是否超过限制
+    if (deviceUsers.length >= MAX_ACCOUNTS_PER_DEVICE) {
+      // 检查最近一个账号是否在冷却期内
+      const lastRegister = new Date(deviceUsers[0].created_at);
+      const now = new Date();
+      const hoursSinceLastRegister = (now.getTime() - lastRegister.getTime()) / (1000 * 60 * 60);
+      
+      if (hoursSinceLastRegister < DEVICE_COOLDOWN_HOURS) {
+        console.warn(`设备限制触发: 设备 ${deviceId} 已注册 ${deviceUsers.length} 个账号`);
+        return {
+          allowed: false,
+          reason: `该设备已注册 ${deviceUsers.length} 个账号，请${DEVICE_COOLDOWN_HOURS}小时后再试`,
+        };
+      }
+      
+      // 冷却期已过，允许继续
+      return { allowed: true };
+    }
+    
+    return { allowed: true };
   }
   
   /**

@@ -16,7 +16,9 @@ export default defineAppConfig({
     'pages/reports/generate/index',
     'pages/reports/statistics/index',
     'pages/trainings/add/index',
-    'pages/trainings/detail/index'
+    'pages/trainings/detail/index',
+    'pages/feedback/index',
+    'pages/exemption/index'
   ],
   window: {
     backgroundTextStyle: 'light',

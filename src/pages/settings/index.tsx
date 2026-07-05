@@ -3,7 +3,7 @@ import Taro from '@tarojs/taro'
 import { useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { User, Bell, Shield, LogOut, Crown, FileText, Gift, Upload } from 'lucide-react-taro'
+import { User, Bell, Shield, LogOut, Crown, FileText, Gift, Upload, MessageCircle, FileCheck } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 export default function SettingsPage() {
@@ -73,6 +73,14 @@ export default function SettingsPage() {
     Taro.navigateTo({ url: '/pages/batch-import/index' })
   }
 
+  const goToFeedback = () => {
+    Taro.navigateTo({ url: '/pages/feedback/index' })
+  }
+
+  const goToExemption = () => {
+    Taro.navigateTo({ url: '/pages/exemption/index' })
+  }
+
   return (
     <View className="flex flex-col bg-[#F5F5F5]" style={{ minHeight: '100vh', paddingBottom: '60px' }}>
       {/* 顶部导航 */}
@@ -129,9 +137,19 @@ export default function SettingsPage() {
               <Bell size={20} color="#666" />
               <Text className="ml-3 text-sm text-gray-800">通知设置</Text>
             </View>
-            <View className="flex items-center p-4" onClick={goToSecuritySettings}>
+            <View className="flex items-center p-4 border-b border-gray-100" onClick={goToSecuritySettings}>
               <Shield size={20} color="#666" />
               <Text className="ml-3 text-sm text-gray-800">安全设置</Text>
+            </View>
+            <View className="flex items-center p-4 border-b border-gray-100" onClick={goToFeedback}>
+              <MessageCircle size={20} color="#3B82F6" />
+              <Text className="ml-3 text-sm text-gray-800">投诉或建议</Text>
+              <Text className="ml-auto text-xs text-gray-400">反馈问题</Text>
+            </View>
+            <View className="flex items-center p-4" onClick={goToExemption}>
+              <FileCheck size={20} color="#10B981" />
+              <Text className="ml-3 text-sm text-gray-800">免责申请</Text>
+              <Text className="ml-auto text-xs text-gray-400">申请免责</Text>
             </View>
           </CardContent>
         </Card>
