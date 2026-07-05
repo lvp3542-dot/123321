@@ -34,15 +34,15 @@ export class ReportsService {
       console.error('Get hazards stats error:', hazardError);
     }
 
-    // 统计各状态数量
-    const pendingHazards = hazards?.filter(h => h.status === 'pending').length || 0;
-    const rectifyingHazards = hazards?.filter(h => h.status === 'rectifying').length || 0;
-    const completedHazards = hazards?.filter(h => h.status === 'completed').length || 0;
+    // 统计各状态数量（支持中文和英文状态）
+    const pendingHazards = hazards?.filter(h => h.status === '未整改' || h.status === 'pending').length || 0;
+    const rectifyingHazards = hazards?.filter(h => h.status === '整改中' || h.status === 'rectifying').length || 0;
+    const completedHazards = hazards?.filter(h => h.status === '已整改' || h.status === 'completed').length || 0;
 
-    // 统计各等级数量
-    const highLevel = hazards?.filter(h => h.level === 'high').length || 0;
-    const mediumLevel = hazards?.filter(h => h.level === 'medium').length || 0;
-    const lowLevel = hazards?.filter(h => h.level === 'low').length || 0;
+    // 统计各等级数量（支持中文和英文等级）
+    const highLevel = hazards?.filter(h => h.level === '重大隐患' || h.level === 'high').length || 0;
+    const mediumLevel = hazards?.filter(h => h.level === '一般隐患' || h.level === 'medium').length || 0;
+    const lowLevel = hazards?.filter(h => h.level === '低风险' || h.level === 'low').length || 0;
 
     // 统计各类型数量
     const typeStats: Record<string, number> = {};

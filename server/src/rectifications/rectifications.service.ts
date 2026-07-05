@@ -38,7 +38,7 @@ export class RectificationsService {
       user_id: body.user_id,
       measure: body.measure,
       progress: body.progress || 0,
-      status: 'in_progress',
+      status: '整改中',
     }).select();
 
     if (error) {
@@ -49,7 +49,7 @@ export class RectificationsService {
     // 更新隐患状态为整改中
     await client
       .from('hazards')
-      .update({ status: 'rectifying' })
+      .update({ status: '整改中' })
       .eq('id', body.hazard_id);
 
     return data?.[0];
@@ -67,7 +67,7 @@ export class RectificationsService {
     if (body.progress) updateData.progress = body.progress;
     if (body.status) {
       updateData.status = body.status;
-      if (body.status === 'completed') {
+      if (body.status === '已整改' || body.status === 'completed') {
         updateData.completed_at = new Date().toISOString();
       }
     }
@@ -88,10 +88,10 @@ export class RectificationsService {
   async completeHazard(hazardId: number) {
     const client = getSupabaseClient();
     
-    // 更新隐患状态为已完成
+    // 更新隐患状态为已整改
     const { data, error } = await client
       .from('hazards')
-      .update({ status: 'completed' })
+      .update({ status: '已整改' })
       .eq('id', hazardId)
       .select();
 
