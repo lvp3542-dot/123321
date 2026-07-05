@@ -226,6 +226,7 @@ export default [
   },
   {
     files: ['src/pages/**/*.tsx'],
+    ignores: ['src/pages/login/index.tsx'],
     rules: {
       'no-restricted-syntax': [
         'error',

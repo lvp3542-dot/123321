@@ -7,27 +7,58 @@ import { User, Bell, Shield, LogOut, Crown, FileText, Gift, Upload, MessageCircl
 import { Network } from '@/network'
 
 export default function SettingsPage() {
-  const userInfo = Taro.getStorageSync('userInfo')
+  const [userInfo, setUserInfo] = useState<any>(null)
   const [isAdmin, setIsAdmin] = useState(false)
+  const [credits, setCredits] = useState(0)
 
   useEffect(() => {
-    checkAdminStatus()
+    loadUserInfo()
   }, [])
 
-  const checkAdminStatus = async () => {
-    const userId = Taro.getStorageSync('userId')
-    if (!userId) return
+  const loadUserInfo = async () => {
+    // 从本地存储获取
+    const storedUserInfo = Taro.getStorageSync('userInfo')
+    const storedUserId = Taro.getStorageSync('userId')
     
-    try {
-      const res = await Network.request({
-        url: `/api/auth/check-admin?userId=${userId}`,
-        method: 'GET'
-      })
-      if (res.data?.data?.isAdmin) {
-        setIsAdmin(true)
+    console.log('storedUserInfo:', storedUserInfo)
+    console.log('storedUserId:', storedUserId)
+    
+    if (storedUserInfo) {
+      setUserInfo(storedUserInfo)
+      setIsAdmin(storedUserInfo.isAdmin || false)
+    }
+    
+    // 从后端获取最新数据
+    if (storedUserId) {
+      try {
+        const res = await Network.request({
+          url: `/api/auth/user-info?userId=${storedUserId}`,
+          method: 'GET'
+        })
+        console.log('user-info response:', res.data)
+        
+        if (res.data?.data) {
+          const data = res.data.data
+          setUserInfo({
+            nickName: data.nickName || storedUserInfo?.nickName || '微信用户',
+            avatarUrl: data.avatarUrl,
+            isAdmin: data.isAdmin || false,
+            openid: data.openid,
+          })
+          setIsAdmin(data.isAdmin || false)
+          setCredits(data.credits || 0)
+          
+          // 更新本地存储
+          Taro.setStorageSync('userInfo', {
+            nickName: data.nickName || storedUserInfo?.nickName || '微信用户',
+            avatarUrl: data.avatarUrl,
+            isAdmin: data.isAdmin || false,
+            openid: data.openid,
+          })
+        }
+      } catch (error) {
+        console.error('获取用户信息失败:', error)
       }
-    } catch (error) {
-      console.error('检查管理员状态失败:', error)
     }
   }
 
@@ -81,6 +112,11 @@ export default function SettingsPage() {
     Taro.navigateTo({ url: '/pages/exemption/index' })
   }
 
+  // 显示昵称
+  const displayName = userInfo?.nickName || '微信用户'
+  // 显示角色
+  const displayRole = isAdmin ? '管理员' : '普通用户'
+
   return (
     <View className="flex flex-col bg-[#F5F5F5]" style={{ minHeight: '100vh', paddingBottom: '60px' }}>
       {/* 顶部导航 */}
@@ -97,11 +133,14 @@ export default function SettingsPage() {
                 <User size={24} color="#1E3A5F" />
                 <View className="ml-3">
                   <Text className="block text-base font-medium text-gray-800">
-                    {userInfo?.username || '未登录'}
+                    {displayName}
                   </Text>
-                  <Text className="block text-xs text-gray-500">
-                    {userInfo?.role || '普通用户'}
-                  </Text>
+                  <View className="flex items-center">
+                    {isAdmin && <Crown size={14} color="#F59E0B" className="mr-1" />}
+                    <Text className="block text-xs text-gray-500">
+                      {displayRole} · 积分: {credits}
+                    </Text>
+                  </View>
                 </View>
               </View>
               <Text className="text-xs text-gray-400">点击修改</Text>
