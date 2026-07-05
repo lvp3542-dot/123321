@@ -127,15 +127,53 @@ export class ChatService {
     // 5. 生成回复（传入历史对话）
     const response = await this.generateResponse(userId, message, slotState, intent, history);
 
+    // 5.5. 自动录入逻辑：关键信息收集完成后自动录入（无需用户确认）
+    let finalMessage = response.message;
+    const state = response.updatedSlotState;
+    
+    // 隐患录入自动触发：检查来源 + 隐患描述都有，且还在收集阶段
+    if (state.currentIntent === 'hazard_record' && 
+        state.currentStep === 'collecting' && 
+        state.inspectionSource && 
+        state.hazardDescription &&
+        state.hazardType && 
+        state.hazardLevel) {
+      // 自动触发录入
+      const entryResult = await this.executeDataEntry(userId, state);
+      if (entryResult.success) {
+        finalMessage = entryResult.message;
+        response.updatedSlotState.currentStep = 'completed';
+        response.updatedSlotState.confirmData = false;
+      } else {
+        finalMessage = entryResult.message;
+      }
+    }
+    
+    // 培训录入自动触发：培训时间 + 培训内容 + 培训人数都有
+    if (state.currentIntent === 'training_record' && 
+        state.currentStep === 'collecting' && 
+        state.trainingDate && 
+        state.trainingContent &&
+        state.trainingParticipantCount) {
+      const entryResult = await this.executeDataEntry(userId, state);
+      if (entryResult.success) {
+        finalMessage = entryResult.message;
+        response.updatedSlotState.currentStep = 'completed';
+        response.updatedSlotState.confirmData = false;
+      } else {
+        finalMessage = entryResult.message;
+      }
+    }
+
     // 6. 扣除积分（每次对话消耗1积分）
     await this.creditsService.consume(userId, 1, '对话交互');
 
     // 7. 保存对话记录
-    await this.saveConversation(userId, sessionId, message, response.message, intent, response.updatedSlotState);
+    await this.saveConversation(userId, sessionId, message, finalMessage, intent, response.updatedSlotState);
 
     // 8. 返回结果
     return {
-      message: response.message,
+      message: finalMessage,
       intent: intent,
       slotState: response.updatedSlotState,
       balance: currentBalance - 1
@@ -158,7 +196,10 @@ export class ChatService {
       
       // 如果有最近的会话状态且未完成，继续使用；否则创建新状态
       const recentState = data?.slot_state as SlotState;
-      if (recentState && recentState.currentStep !== 'init' && recentState.currentStep !== 'done') {
+      // completed 或 done 都视为完成，创建新状态
+      if (recentState && recentState.currentStep !== 'init' && 
+          recentState.currentStep !== 'completed' && 
+          recentState.currentStep !== 'done') {
         return recentState;
       }
       return { currentStep: 'init' };
@@ -211,6 +252,14 @@ export class ChatService {
         return 'rectification';
       }
       return 'hazard_record';
+    }
+    
+    // 隐患描述关键词（直接包含隐患类型关键词）
+    const hazardKeywords = ['瓦斯超限', '瓦斯', '锚杆失效', '锚杆松动', '顶板', '风量不足', '皮带断裂', '电缆破损', '透水', '火灾', '机电', '运输'];
+    for (const keyword of hazardKeywords) {
+      if (lowerMessage.includes(keyword)) {
+        return 'hazard_record';
+      }
     }
 
     // 培训录入关键词
@@ -440,148 +489,125 @@ Step 2: 用户回答后，直接确认信息并录入，不再追问等级、类
       return null;
     };
 
-    // 简化的槽位更新逻辑
+    // 简化的槽位更新逻辑（每次都重新推断，支持批量录入）
     if (intent === 'hazard_record') {
       // 解析隐患日期（相对时间）
-      if (!slotState.inspectionDate) {
-        const relativeTime = parseRelativeTime(userMessage);
-        if (relativeTime) {
-          updated.inspectionDate = relativeTime;
-        }
+      const relativeTime = parseRelativeTime(userMessage);
+      if (relativeTime) {
+        updated.inspectionDate = relativeTime;
       }
       
-      // 隐患类型识别：优先语义推断，再关键词匹配（避免"运输顺槽"误匹配）
-      if (!slotState.hazardType) {
-        // 语义推断优先（更精准的识别）
-        const semanticInference: { keywords: string[], type: string }[] = [
-          { keywords: ['锚杆', '顶板下沉', '顶板冒落', '支护失效', '网片', '喷浆', '顶板'], type: '顶板' },
-          { keywords: ['瓦斯超限', '瓦斯报警', '瓦斯浓度', '瓦斯'], type: '瓦斯' },
-          { keywords: ['风量不足', '风机故障', '停风', '无风作业'], type: '通风' },
-          { keywords: ['皮带断裂', '皮带跑偏', '绞车故障', '矿车脱轨', '跑车'], type: '运输' },
-          { keywords: ['电缆破损', '开关故障', '电机烧毁', '变压器故障', '漏电'], type: '机电' },
-          { keywords: ['透水', '涌水', '积水', '水害'], type: '水害' },
-          { keywords: ['火灾', '明火', '自燃', '阻燃'], type: '火灾' },
-        ];
-        
-        for (const inference of semanticInference) {
-          for (const keyword of inference.keywords) {
-            if (lowerMessage.includes(keyword)) {
-              updated.hazardType = inference.type;
-              break;
-            }
-          }
-          if (updated.hazardType) break;
-        }
-        
-        // 关键词匹配作为兜底（排除"顺槽"、"巷道"等位置词干扰）
-        if (!updated.hazardType) {
-          const hazardTypes = ['通风', '瓦斯', '水害', '火灾', '顶板', '机电', '运输'];
-          const excludeWords = ['顺槽', '巷道', '工作面', '硐室']; // 位置词不作为类型
-          for (const type of hazardTypes) {
-            // 检查是否在位置词中（避免误匹配）
-            let isPositionWord = false;
-            for (const exclude of excludeWords) {
-              if (lowerMessage.includes(type + exclude) || lowerMessage.includes(exclude + type)) {
-                isPositionWord = true;
-                break;
-              }
-            }
-            if (lowerMessage.includes(type) && !isPositionWord) {
-              updated.hazardType = type;
-              break;
-            }
-          }
-        }
-      }
+      // 隐患类型识别：每次都重新推断（支持批量录入多条不同隐患）
+      const semanticInference: { keywords: string[], type: string }[] = [
+        { keywords: ['锚杆', '顶板下沉', '顶板冒落', '支护失效', '网片', '喷浆', '顶板'], type: '顶板' },
+        { keywords: ['瓦斯超限', '瓦斯报警', '瓦斯浓度', '瓦斯'], type: '瓦斯' },
+        { keywords: ['风量不足', '风机故障', '停风', '无风作业'], type: '通风' },
+        { keywords: ['皮带断裂', '皮带跑偏', '绞车故障', '矿车脱轨', '跑车'], type: '运输' },
+        { keywords: ['电缆破损', '开关故障', '电机烧毁', '变压器故障', '漏电'], type: '机电' },
+        { keywords: ['透水', '涌水', '积水', '水害'], type: '水害' },
+        { keywords: ['火灾', '明火', '自燃', '阻燃'], type: '火灾' },
+      ];
       
-      // 隐患等级识别 - AI自动判断（不需要用户说"一般"或"重大")
-      if (!slotState.hazardLevel) {
-        // 重大隐患判定标准（根据煤矿安全规程）
-        const majorHazardKeywords = [
-          '瓦斯超限', '瓦斯爆炸', '瓦斯积聚', '瓦斯浓度超标',
-          '透水', '淹井', '水淹巷道', '重大水害',
-          '火灾', '井下火灾', '自燃', '明火作业',
-          '大面积冒顶', '顶板大面积冒落', '严重顶板',
-          '主通风机故障', '全矿井停风', '无风作业',
-          '跑车', '斜井跑车', '重大运输事故',
-          '井下停电', '主排水故障',
-        ];
-        
-        // 一般隐患关键词
-        const generalHazardKeywords = [
-          '锚杆失效', '锚杆松动', '局部顶板', '网片破损',
-          '皮带磨损', '皮带跑偏', '局部风量不足',
-          '电缆破损', '开关故障', '照明不足',
-          '护栏缺失', '警示牌缺失', '通道不畅',
-        ];
-        
-        // 先检查是否包含重大隐患关键词
-        for (const keyword of majorHazardKeywords) {
+      for (const inference of semanticInference) {
+        for (const keyword of inference.keywords) {
           if (lowerMessage.includes(keyword)) {
-            updated.hazardLevel = '重大隐患';
+            updated.hazardType = inference.type;
             break;
           }
         }
-        
-        // 如果不是重大隐患，默认为一般隐患
-        if (!updated.hazardLevel) {
-          updated.hazardLevel = '一般隐患'; // 默认一般隐患
-        }
+        if (updated.hazardType) break;
       }
       
-      // 检查来源识别
-      if (!slotState.inspectionSource) {
-        if (lowerMessage.includes('应急局')) {
-          updated.inspectionSource = '应急局';
-        } else if (lowerMessage.includes('矿山安全监察局') || lowerMessage.includes('监察局')) {
-          updated.inspectionSource = '矿山安全监察局';
-        } else if (lowerMessage.includes('上级公司') || lowerMessage.includes('上级')) {
-          updated.inspectionSource = '上级公司';
-        } else if (lowerMessage.includes('自查')) {
-          updated.inspectionSource = '自查';
-        }
-      }
-      
-      // 隐患位置识别（提取位置信息）
-      if (!slotState.hazardLocation) {
-        const locationPatterns = [
-          /运输顺槽[^\s，。]*/,
-          /回风顺槽[^\s，。]*/,
-          /进风顺槽[^\s，。]*/,
-          /[^\s，。]*巷道[^\s，。]*/,
-          /[^\s，。]*硐室/,
-          /采煤工作面/,
-          /掘进工作面/,
-          /\d+米处/,
-        ];
-        for (const pattern of locationPatterns) {
-          const match = userMessage.match(pattern);
-          if (match) {
-            updated.hazardLocation = match[0];
+      // 关键词匹配作为兜底
+      if (!updated.hazardType) {
+        const hazardTypes = ['通风', '瓦斯', '水害', '火灾', '顶板', '机电', '运输'];
+        const excludeWords = ['顺槽', '巷道', '工作面', '硐室'];
+        for (const type of hazardTypes) {
+          let isPositionWord = false;
+          for (const exclude of excludeWords) {
+            if (lowerMessage.includes(type + exclude) || lowerMessage.includes(exclude + type)) {
+              isPositionWord = true;
+              break;
+            }
+          }
+          if (lowerMessage.includes(type) && !isPositionWord) {
+            updated.hazardType = type;
             break;
           }
         }
       }
       
-      // 隐患描述识别（提取描述信息）
-      if (!slotState.hazardDescription) {
-        // 提取可能的描述内容
-        const descPatterns = [
-          /锚杆失效/,
-          /锚杆松动/,
-          /瓦斯超限/,
-          /风量不足/,
-          /皮带断裂/,
-          /电缆破损/,
-          /支护问题/,
-          /安全隐患/,
-        ];
-        for (const pattern of descPatterns) {
-          const match = userMessage.match(pattern);
-          if (match) {
-            updated.hazardDescription = match[0];
-            break;
-          }
+      // 隐患等级识别 - AI自动判断（每次重新推断）
+      // 重大隐患判定标准（根据煤矿安全规程）
+      const majorHazardKeywords = [
+        '瓦斯超限', '瓦斯爆炸', '瓦斯积聚', '瓦斯浓度超标',
+        '透水', '淹井', '水淹巷道', '重大水害',
+        '火灾', '井下火灾', '自燃', '明火作业',
+        '大面积冒顶', '顶板大面积冒落', '严重顶板',
+        '主通风机故障', '全矿井停风', '无风作业',
+        '跑车', '斜井跑车', '重大运输事故',
+        '井下停电', '主排水故障',
+      ];
+      
+      // 先检查是否包含重大隐患关键词
+      for (const keyword of majorHazardKeywords) {
+        if (lowerMessage.includes(keyword)) {
+          updated.hazardLevel = '重大隐患';
+          break;
+        }
+      }
+      
+      // 如果不是重大隐患，默认为一般隐患
+      if (!updated.hazardLevel) {
+        updated.hazardLevel = '一般隐患';
+      }
+      
+      // 检查来源识别（每次重新识别）
+      if (lowerMessage.includes('应急局')) {
+        updated.inspectionSource = '应急局';
+      } else if (lowerMessage.includes('矿山安全监察局') || lowerMessage.includes('监察局')) {
+        updated.inspectionSource = '矿山安全监察局';
+      } else if (lowerMessage.includes('上级公司') || lowerMessage.includes('上级')) {
+        updated.inspectionSource = '上级公司';
+      } else if (lowerMessage.includes('自查')) {
+        updated.inspectionSource = '自查';
+      }
+      
+      // 隐患位置识别（每次重新提取）
+      const locationPatterns = [
+        /运输顺槽[^\s，。]*/,
+        /回风顺槽[^\s，。]*/,
+        /进风顺槽[^\s，。]*/,
+        /[^\s，。]*巷道[^\s，。]*/,
+        /[^\s，。]*硐室/,
+        /采煤工作面/,
+        /掘进工作面/,
+        /\d+米处/,
+      ];
+      for (const pattern of locationPatterns) {
+        const match = userMessage.match(pattern);
+        if (match) {
+          updated.hazardLocation = match[0];
+          break;
+        }
+      }
+      
+      // 隐患描述识别（每次重新提取）
+      const descPatterns = [
+        /锚杆失效/,
+        /锚杆松动/,
+        /瓦斯超限/,
+        /风量不足/,
+        /皮带断裂/,
+        /电缆破损/,
+        /支护问题/,
+        /安全隐患/,
+      ];
+      for (const pattern of descPatterns) {
+        const match = userMessage.match(pattern);
+        if (match) {
+          updated.hazardDescription = match[0];
+          break;
         }
       }
       
@@ -714,28 +740,27 @@ Step 2: 用户回答后，直接确认信息并录入，不再追问等级、类
     return { response, intent: action };
   }
 
-  // 执行数据录入（确认后）
+  // 执行数据录入（自动触发，无需确认）
   async executeDataEntry(userId: string, slotState: SlotState): Promise<{ success: boolean; message: string; dataId?: string }> {
     const supabase = getSupabaseClient();
 
-    // 根据期望输入类型执行不同录入
-    if (slotState.expectingInput === 'hazard_record' && slotState.confirmData) {
-      // 录入隐患
+    // 隐患录入：有检查来源和隐患描述即可录入
+    if (slotState.currentIntent === 'hazard_record' && slotState.inspectionSource && slotState.hazardDescription) {
       const { data, error } = await supabase.from('hazards').insert({
         user_id: userId,
         type: slotState.hazardType,
         level: slotState.hazardLevel,
-        location: slotState.hazardLocation,
+        location: slotState.hazardLocation || '待核实',
         description: slotState.hazardDescription,
         status: '未整改',
         deadline: slotState.hazardDeadline || (slotState.hazardLevel === '重大隐患' ? '7天' : '30天'),
       }).select('id').single();
 
       if (error) {
-        return { success: false, message: '录入失败，请稍后重试。' };
+        console.error('隐患录入失败:', error);
+        return { success: false, message: `录入失败：${error.message || '请稍后重试。'}` };
       }
 
-      // 扣除积分（批量录入时每条消耗1积分）
       await this.creditsService.consume(userId, 1, `隐患录入-${data.id}`);
 
       return { 
@@ -745,8 +770,8 @@ Step 2: 用户回答后，直接确认信息并录入，不再追问等级、类
       };
     }
 
-    if (slotState.expectingInput === 'training_record' && slotState.confirmData) {
-      // 录入培训
+    // 培训录入：有培训时间、培训内容、培训人数即可录入
+    if (slotState.currentIntent === 'training_record' && slotState.trainingDate && slotState.trainingContent && slotState.trainingParticipantCount) {
       const { data, error } = await supabase.from('trainings').insert({
         user_id: userId,
         date: slotState.trainingDate,
@@ -756,7 +781,8 @@ Step 2: 用户回答后，直接确认信息并录入，不再追问等级、类
       }).select('id').single();
 
       if (error) {
-        return { success: false, message: '录入失败，请稍后重试。' };
+        console.error('培训录入失败:', error);
+        return { success: false, message: `录入失败：${error.message || '请稍后重试。'}` };
       }
 
       await this.creditsService.consume(userId, 1, `培训录入-${data.id}`);
