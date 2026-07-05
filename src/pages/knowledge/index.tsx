@@ -3,7 +3,7 @@ import Taro from '@tarojs/taro'
 import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, FileText, Upload, Trash2, Shield, Lock } from 'lucide-react-taro'
+import { ArrowLeft, FileText, Upload, Trash2, Shield, Lock, CircleCheck, CircleX } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 // 知识库文档
@@ -16,11 +16,20 @@ interface KnowledgeFile {
   isAdminOnly?: boolean
 }
 
+// 上传进度
+interface UploadProgress {
+  filename: string
+  status: 'pending' | 'uploading' | 'success' | 'error'
+  message?: string
+}
+
 export default function KnowledgePage() {
   const [adminFiles, setAdminFiles] = useState<KnowledgeFile[]>([])
   const [userFiles, setUserFiles] = useState<KnowledgeFile[]>([])
   const [loading, setLoading] = useState(true)
   const [isAdmin, setIsAdmin] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress[]>([])
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const currentUploadType = useRef<boolean>(false) // true = 主知识库, false = 用户知识库
 
@@ -31,11 +40,12 @@ export default function KnowledgePage() {
     checkAdminStatus()
     fetchKnowledgeFiles()
     
-    // H5 端创建隐藏的文件输入框
+    // H5 端创建隐藏的文件输入框（支持多选）
     if (!isMiniApp) {
       const input = document.createElement('input')
       input.type = 'file'
       input.accept = '.pdf,.doc,.docx,.txt,.xls,.xlsx'
+      input.multiple = true // 支持多选
       input.style.display = 'none'
       input.onchange = handleFileInputChange
       document.body.appendChild(input)
@@ -77,22 +87,17 @@ export default function KnowledgePage() {
       }
     } catch (error) {
       console.error('获取知识库文件失败:', error)
-      // 使用默认数据
-      setAdminFiles([
-        { id: '1', filename: '重大隐患判定标准.pdf', fileType: 'pdf', category: '判定标准', createdAt: '2025-01-15', isAdminOnly: true },
-        { id: '2', filename: '煤矿安全法律法规.doc', fileType: 'doc', category: '法律法规', createdAt: '2025-01-10', isAdminOnly: true }
-      ])
     }
     setLoading(false)
   }
 
-  // H5 端文件选择处理
+  // H5 端批量文件选择处理
   const handleFileInputChange = async (event: Event) => {
     const input = event.target as HTMLInputElement
-    const file = input.files?.[0]
-    if (!file) return
+    const files = input.files
+    if (!files || files.length === 0) return
     
-    console.log('H5 选择文件:', file.name, file.size, file.type)
+    console.log('H5 批量选择文件:', files.length, '个')
     
     const userId = Taro.getStorageSync('userId')
     if (!userId) {
@@ -101,38 +106,168 @@ export default function KnowledgePage() {
       return
     }
 
-    Taro.showLoading({ title: '上传中...' })
+    // 初始化上传进度
+    const progressList: UploadProgress[] = Array.from(files).map(f => ({
+      filename: f.name,
+      status: 'pending'
+    }))
+    setUploadProgress(progressList)
+    setUploading(true)
+
+    // 批量上传
+    let successCount = 0
+    let errorCount = 0
     
-    try {
-      // H5 端直接使用 fetch 上传
-      const formData = new FormData()
-      formData.append('file', file)
-      formData.append('userId', userId)
-      formData.append('category', currentUploadType.current ? '法律法规' : '用户上传')
-      formData.append('isAdminOnly', currentUploadType.current ? 'true' : 'false')
-
-      const response = await fetch('/api/knowledge/upload', {
-        method: 'POST',
-        body: formData
-      })
-
-      const result = await response.json()
-      console.log('上传结果:', result)
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
       
-      if (result?.code === 200) {
-        Taro.showToast({ title: '上传成功', icon: 'success' })
-        fetchKnowledgeFiles()
-      } else {
-        Taro.showToast({ title: result?.msg || '上传失败', icon: 'none' })
+      // 更新状态为上传中
+      setUploadProgress(prev => prev.map((p, idx) => 
+        idx === i ? { ...p, status: 'uploading' } : p
+      ))
+
+      try {
+        const formData = new FormData()
+        formData.append('file', file)
+        formData.append('userId', userId)
+        formData.append('category', currentUploadType.current ? '法律法规' : '用户上传')
+        formData.append('isAdminOnly', currentUploadType.current ? 'true' : 'false')
+
+        const response = await fetch('/api/knowledge/upload', {
+          method: 'POST',
+          body: formData
+        })
+
+        const result = await response.json()
+        console.log(`上传 ${file.name}:`, result)
+        
+        if (result?.code === 200) {
+          successCount++
+          setUploadProgress(prev => prev.map((p, idx) => 
+            idx === i ? { ...p, status: 'success' } : p
+          ))
+        } else {
+          errorCount++
+          setUploadProgress(prev => prev.map((p, idx) => 
+            idx === i ? { ...p, status: 'error', message: result?.msg || '失败' } : p
+          ))
+        }
+      } catch (error) {
+        errorCount++
+        setUploadProgress(prev => prev.map((p, idx) => 
+          idx === i ? { ...p, status: 'error', message: '上传失败' } : p
+        ))
       }
-    } catch (error) {
-      console.error('上传失败:', error)
-      Taro.showToast({ title: '上传失败', icon: 'none' })
-    } finally {
-      Taro.hideLoading()
-      // 清空 input 以便再次选择
-      input.value = ''
     }
+
+    // 显示完成提示
+    Taro.showToast({ 
+      title: `上传完成：成功${successCount}个，失败${errorCount}个`, 
+      icon: 'none',
+      duration: 3000
+    })
+
+    // 刷新文件列表
+    fetchKnowledgeFiles()
+    
+    // 清空 input 以便再次选择
+    input.value = ''
+    
+    // 3秒后清除进度显示
+    setTimeout(() => {
+      setUploading(false)
+      setUploadProgress([])
+    }, 3000)
+  }
+
+  // 小程序端批量上传
+  const handleMiniAppUpload = async (isAdminLibrary: boolean) => {
+    const userId = Taro.getStorageSync('userId')
+    if (!userId) {
+      Taro.showToast({ title: '请先登录', icon: 'none' })
+      Taro.navigateTo({ url: '/pages/login/index' })
+      return
+    }
+
+    Taro.chooseMessageFile({
+      count: 100, // 支持最多100个文件
+      type: 'file',
+      extension: ['pdf', 'doc', 'docx', 'txt', 'xls', 'xlsx'],
+      success: async (res) => {
+        const files = res.tempFiles
+        console.log('小程序批量选择文件:', files.length, '个')
+        
+        // 初始化上传进度
+        const progressList: UploadProgress[] = files.map(f => ({
+          filename: f.name || f.path.split('/').pop() || '未知文件',
+          status: 'pending'
+        }))
+        setUploadProgress(progressList)
+        setUploading(true)
+
+        let successCount = 0
+        let errorCount = 0
+        
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i]
+          
+          // 更新状态为上传中
+          setUploadProgress(prev => prev.map((p, idx) => 
+            idx === i ? { ...p, status: 'uploading' } : p
+          ))
+
+          try {
+            const uploadRes = await Network.uploadFile({
+              url: '/api/knowledge/upload',
+              filePath: file.path,
+              name: 'file',
+              formData: {
+                userId,
+                category: isAdminLibrary ? '法律法规' : '用户上传',
+                isAdminOnly: isAdminLibrary ? 'true' : 'false'
+              }
+            })
+            
+            const response = typeof uploadRes.data === 'string' ? JSON.parse(uploadRes.data) : uploadRes.data
+            console.log(`上传 ${file.name}:`, response)
+            
+            if (response?.code === 200) {
+              successCount++
+              setUploadProgress(prev => prev.map((p, idx) => 
+                idx === i ? { ...p, status: 'success' } : p
+              ))
+            } else {
+              errorCount++
+              setUploadProgress(prev => prev.map((p, idx) => 
+                idx === i ? { ...p, status: 'error', message: response?.msg || '失败' } : p
+              ))
+            }
+          } catch (error) {
+            errorCount++
+            setUploadProgress(prev => prev.map((p, idx) => 
+              idx === i ? { ...p, status: 'error', message: '上传失败' } : p
+            ))
+          }
+        }
+
+        Taro.showToast({ 
+          title: `上传完成：成功${successCount}个，失败${errorCount}个`, 
+          icon: 'none',
+          duration: 3000
+        })
+
+        fetchKnowledgeFiles()
+        
+        setTimeout(() => {
+          setUploading(false)
+          setUploadProgress([])
+        }, 3000)
+      },
+      fail: (err) => {
+        console.error('选择文件失败:', err)
+        Taro.showToast({ title: '选择文件失败', icon: 'none' })
+      }
+    })
   }
 
   // 上传到主知识库（仅管理员）
@@ -160,50 +295,7 @@ export default function KnowledgePage() {
     currentUploadType.current = isAdminLibrary
 
     if (isMiniApp) {
-      // 小程序端：使用 chooseMessageFile
-      Taro.chooseMessageFile({
-        count: 1,
-        type: 'file',
-        extension: ['pdf', 'doc', 'docx', 'txt', 'xls', 'xlsx'],
-        success: async (res) => {
-          const file = res.tempFiles[0]
-          console.log('小程序选择文件:', file.path, file.size)
-          
-          Taro.showLoading({ title: '上传中...' })
-          
-          try {
-            const uploadRes = await Network.uploadFile({
-              url: '/api/knowledge/upload',
-              filePath: file.path,
-              name: 'file',
-              formData: {
-                userId,
-                category: isAdminLibrary ? '法律法规' : '用户上传',
-                isAdminOnly: isAdminLibrary ? 'true' : 'false'
-              }
-            })
-            
-            const response = typeof uploadRes.data === 'string' ? JSON.parse(uploadRes.data) : uploadRes.data
-            console.log('上传结果:', response)
-            
-            if (response?.code === 200) {
-              Taro.showToast({ title: '上传成功', icon: 'success' })
-              fetchKnowledgeFiles()
-            } else {
-              Taro.showToast({ title: response?.msg || '上传失败', icon: 'none' })
-            }
-          } catch (error) {
-            console.error('上传失败:', error)
-            Taro.showToast({ title: '上传失败', icon: 'none' })
-          } finally {
-            Taro.hideLoading()
-          }
-        },
-        fail: (err) => {
-          console.error('选择文件失败:', err)
-          Taro.showToast({ title: '选择文件失败', icon: 'none' })
-        }
-      })
+      handleMiniAppUpload(isAdminLibrary)
     } else {
       // H5 端：触发隐藏的 file input
       if (fileInputRef.current) {
@@ -258,6 +350,27 @@ export default function KnowledgePage() {
         <Text className="block text-white text-lg font-medium ml-3">知识库管理</Text>
       </View>
 
+      {/* 上传进度面板 */}
+      {uploading && (
+        <View className="px-4 py-3 bg-blue-50 border-b border-blue-100">
+          <Text className="block text-blue-600 font-medium mb-2">批量上传进度</Text>
+          <ScrollView scrollY className="max-h-40">
+            {uploadProgress.map((p, idx) => (
+              <View key={idx} className="flex flex-row items-center gap-2 py-1">
+                {p.status === 'pending' && <Text className="text-gray-400">○</Text>}
+                {p.status === 'uploading' && <Text className="text-blue-500">◐</Text>}
+                {p.status === 'success' && <CircleCheck size={16} color="#22C55E" />}
+                {p.status === 'error' && <CircleX size={16} color="#EF4444" />}
+                <Text className={`block text-sm ${p.status === 'error' ? 'text-red-500' : ''}`}>
+                  {p.filename}
+                </Text>
+                {p.message && <Text className="text-xs text-red-400">{p.message}</Text>}
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
       <ScrollView className="flex-1 px-4 py-4">
         {loading ? (
           <View className="flex items-center justify-center py-8">
@@ -278,14 +391,14 @@ export default function KnowledgePage() {
                     <Button size="sm" onClick={handleAdminUpload}>
                       <View className="flex flex-row items-center gap-1">
                         <Upload size={16} color="#1E3A5F" />
-                        <Text>上传</Text>
+                        <Text>批量上传</Text>
                       </View>
                     </Button>
                   )}
                 </View>
                 
                 <Text className="block text-gray-500 text-xs mb-3">
-                  {isAdmin ? '管理员可上传法律法规、判定标准、模板' : '仅管理员可管理，机器人自动调用'}
+                  {isAdmin ? '管理员可批量上传法律法规、判定标准、模板（支持多选）' : '仅管理员可管理，机器人自动调用'}
                 </Text>
 
                 {/* 文件列表 */}
@@ -326,13 +439,13 @@ export default function KnowledgePage() {
                   <Button size="sm" onClick={handleUserUpload}>
                     <View className="flex flex-row items-center gap-1">
                       <Upload size={16} color="#1E3A5F" />
-                      <Text>上传</Text>
+                      <Text>批量上传</Text>
                     </View>
                   </Button>
                 </View>
                 
                 <Text className="block text-gray-500 text-xs mb-3">
-                  用户上传的文件，机器人自动识别并存储
+                  用户可批量上传文件（支持多选），机器人自动识别并存储
                 </Text>
 
                 {/* 文件列表 */}
@@ -363,8 +476,8 @@ export default function KnowledgePage() {
             {/* 提示说明 */}
             <View className="flex flex-col items-center py-4">
               <Text className="block text-gray-400 text-xs text-center">
-                主知识库供机器人调用法律法规、判定标准{'\n'}
-                用户上传区存储您上传的文件
+                点击上传按钮可一次性选择多个文件{'\n'}
+                支持 PDF、Word、TXT、Excel 格式
               </Text>
             </View>
           </View>
