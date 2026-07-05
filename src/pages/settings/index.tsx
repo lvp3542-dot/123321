@@ -3,7 +3,7 @@ import Taro from '@tarojs/taro'
 import { useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { User, Bell, Shield, LogOut, Crown, FileText, Gift, Upload, MessageCircle, FileCheck } from 'lucide-react-taro'
+import { User, Bell, Shield, LogOut, Crown, Gift, Upload, MessageCircle, FileCheck } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 export default function SettingsPage() {
@@ -156,11 +156,14 @@ export default function SettingsPage() {
               <Text className="ml-3 text-sm text-gray-800">批量录入</Text>
               <Text className="ml-auto text-xs text-gray-400">快速导入数据</Text>
             </View>
-            <View className="flex items-center p-4 border-b border-gray-100" onClick={goToKnowledge}>
-              <FileText size={20} color="#10B981" />
-              <Text className="ml-3 text-sm text-gray-800">知识库</Text>
-              <Text className="ml-auto text-xs text-gray-400">法律法规/模板</Text>
-            </View>
+            {/* 知识库入口 - 仅管理员可见 */}
+            {isAdmin && (
+              <View className="flex items-center p-4 border-b border-gray-100 bg-yellow-50" onClick={goToKnowledge}>
+                <Crown size={20} color="#F59E0B" />
+                <Text className="ml-3 text-sm text-yellow-700 font-medium">知识库管理</Text>
+                <Text className="ml-auto text-xs text-yellow-600">管理员专用</Text>
+              </View>
+            )}
             <View className="flex items-center p-4" onClick={goToCredits}>
               <Gift size={20} color="#F59E0B" />
               <Text className="ml-3 text-sm text-gray-800">积分管理</Text>
@@ -220,6 +223,9 @@ export default function SettingsPage() {
         {/* 版本信息 */}
         <View className="text-center mt-8">
           <Text className="text-xs text-gray-400">煤矿安全管理助手 v1.0.0</Text>
+          <Text className="block text-xs text-gray-400 mt-1">
+            AI 对话时自动检索知识库内容
+          </Text>
         </View>
       </View>
     </View>

@@ -308,7 +308,7 @@ export class ChatService {
     return 'unknown';
   }
 
-  // 构建系统提示词（支持注入真实数据）
+  // 构建系统提示词（支持注入真实数据和知识库内容）
   private async buildSystemPrompt(userId: string, slotState: SlotState, intent?: IntentType): Promise<string> {
     // 获取当前日期信息
     const now = new Date();
@@ -317,6 +317,41 @@ export class ChatService {
     const yesterdayStr = yesterday.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
     const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     const tomorrowStr = tomorrow.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+    
+    // 📚 获取知识库内容（每次对话都检索）
+    const supabase = getSupabaseClient();
+    const { data: knowledgeFiles } = await supabase
+      .from('knowledge_files')
+      .select('file_name, category, description')
+      .eq('is_active', true)
+      .order('created_at', { ascending: false });
+    
+    // 构建知识库上下文
+    let knowledgeContext = '';
+    if (knowledgeFiles && knowledgeFiles.length > 0) {
+      // 按分类分组
+      const groupedKnowledge: Record<string, string[]> = {};
+      for (const file of knowledgeFiles) {
+        const cat = file.category || '其他';
+        if (!groupedKnowledge[cat]) groupedKnowledge[cat] = [];
+        if (file.description && file.description.length > 50) {
+          groupedKnowledge[cat].push(`【${file.file_name}】\n${file.description.substring(0, 2000)}...`);
+        }
+      }
+      
+      knowledgeContext = `
+【📚 知识库参考资料（AI必须优先参考）】
+
+以下是管理员上传的知识库内容，你在回答问题时必须优先参考这些资料：
+
+${Object.entries(groupedKnowledge).map(([cat, contents]) => `
+=== ${cat} ===
+${contents.join('\n\n')}
+`).join('\n')}
+
+⚠️ 重要：当用户问题涉及法律法规、判定标准、模板格式时，必须优先引用上述知识库内容！
+`;
+    }
     
     // 当用户查询数据时，获取真实数据库数据
     let realDataContext = '';
@@ -435,6 +470,8 @@ ${finalTrainings?.map((t, i) => `${i + 1}. [编号PX-${t.id}] 内容：${t.title
     }
     
     return `你是煤矿安全管理助手，负责帮助用户录入隐患、培训、整改记录，生成安全报告，查询数据。
+
+${knowledgeContext}
 
 ${realDataContext}
 

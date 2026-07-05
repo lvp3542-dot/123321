@@ -3,8 +3,16 @@ import Taro from '@tarojs/taro'
 import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, FileText, Upload, Trash2, Shield, Lock, CircleCheck, CircleX } from 'lucide-react-taro'
+import { ArrowLeft, FileText, Upload, Trash2, FolderOpen, CircleCheck, CircleX } from 'lucide-react-taro'
 import { Network } from '@/network'
+
+// 知识库分类
+const CATEGORIES = [
+  { key: '法律法规', label: '法律法规', desc: '安全生产法、煤矿安全规程等' },
+  { key: '编写模板', label: '编写模板', desc: '报告模板、记录模板等' },
+  { key: '行业标准', label: '行业标准', desc: '技术标准、操作规范等' },
+  { key: '其他', label: '其他', desc: '其他参考资料' }
+]
 
 // 知识库文档
 interface KnowledgeFile {
@@ -13,7 +21,7 @@ interface KnowledgeFile {
   fileType: string
   category: string
   createdAt: string
-  isAdminOnly?: boolean
+  contentPreview?: string
 }
 
 // 上传进度
@@ -24,20 +32,17 @@ interface UploadProgress {
 }
 
 export default function KnowledgePage() {
-  const [adminFiles, setAdminFiles] = useState<KnowledgeFile[]>([])
-  const [userFiles, setUserFiles] = useState<KnowledgeFile[]>([])
+  const [files, setFiles] = useState<KnowledgeFile[]>([])
   const [loading, setLoading] = useState(true)
-  const [isAdmin, setIsAdmin] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<UploadProgress[]>([])
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const currentUploadType = useRef<boolean>(false) // true = 主知识库, false = 用户知识库
+  const currentCategory = useRef<string>('法律法规')
 
   // 判断是否在小程序环境
   const isMiniApp = Taro.getEnv() === Taro.ENV_TYPE.WEAPP || Taro.getEnv() === Taro.ENV_TYPE.TT
 
   useEffect(() => {
-    checkAdminStatus()
     fetchKnowledgeFiles()
     
     // H5 端创建隐藏的文件输入框（支持多选）
@@ -45,32 +50,13 @@ export default function KnowledgePage() {
       const input = document.createElement('input')
       input.type = 'file'
       input.accept = '.pdf,.doc,.docx,.txt,.xls,.xlsx'
-      input.multiple = true // 支持多选
+      input.multiple = true
       input.style.display = 'none'
       input.onchange = handleFileInputChange
       document.body.appendChild(input)
       fileInputRef.current = input
     }
   }, [])
-
-  // 检查管理员身份
-  const checkAdminStatus = async () => {
-    const userId = Taro.getStorageSync('userId')
-    if (!userId) return
-    
-    try {
-      const res = await Network.request({
-        url: `/api/auth/check-admin?userId=${userId}`,
-        method: 'GET'
-      })
-      console.log('管理员状态检查:', res.data)
-      if (res.data?.data?.isAdmin) {
-        setIsAdmin(true)
-      }
-    } catch (error) {
-      console.error('检查管理员状态失败:', error)
-    }
-  }
 
   const fetchKnowledgeFiles = async () => {
     setLoading(true)
@@ -81,9 +67,7 @@ export default function KnowledgePage() {
       })
       console.log('知识库文件:', res.data)
       if (res.data?.data) {
-        const allFiles = res.data.data
-        setAdminFiles(allFiles.filter(f => f.isAdminOnly))
-        setUserFiles(allFiles.filter(f => !f.isAdminOnly))
+        setFiles(res.data.data)
       }
     } catch (error) {
       console.error('获取知识库文件失败:', error)
@@ -94,10 +78,10 @@ export default function KnowledgePage() {
   // H5 端批量文件选择处理
   const handleFileInputChange = async (event: Event) => {
     const input = event.target as HTMLInputElement
-    const files = input.files
-    if (!files || files.length === 0) return
+    const selectedFiles = input.files
+    if (!selectedFiles || selectedFiles.length === 0) return
     
-    console.log('H5 批量选择文件:', files.length, '个')
+    console.log('H5 批量选择文件:', selectedFiles.length, '个')
     
     const userId = Taro.getStorageSync('userId')
     if (!userId) {
@@ -107,19 +91,18 @@ export default function KnowledgePage() {
     }
 
     // 初始化上传进度
-    const progressList: UploadProgress[] = Array.from(files).map(f => ({
+    const progressList: UploadProgress[] = Array.from(selectedFiles).map(f => ({
       filename: f.name,
       status: 'pending'
     }))
     setUploadProgress(progressList)
     setUploading(true)
 
-    // 批量上传
     let successCount = 0
     let errorCount = 0
     
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i]
+    for (let i = 0; i < selectedFiles.length; i++) {
+      const file = selectedFiles[i]
       
       // 更新状态为上传中
       setUploadProgress(prev => prev.map((p, idx) => 
@@ -130,8 +113,8 @@ export default function KnowledgePage() {
         const formData = new FormData()
         formData.append('file', file)
         formData.append('userId', userId)
-        formData.append('category', currentUploadType.current ? '法律法规' : '用户上传')
-        formData.append('isAdminOnly', currentUploadType.current ? 'true' : 'false')
+        formData.append('category', currentCategory.current)
+        formData.append('isAdminOnly', 'true')
 
         const response = await fetch('/api/knowledge/upload', {
           method: 'POST',
@@ -160,20 +143,15 @@ export default function KnowledgePage() {
       }
     }
 
-    // 显示完成提示
     Taro.showToast({ 
       title: `上传完成：成功${successCount}个，失败${errorCount}个`, 
       icon: 'none',
       duration: 3000
     })
 
-    // 刷新文件列表
     fetchKnowledgeFiles()
-    
-    // 清空 input 以便再次选择
     input.value = ''
     
-    // 3秒后清除进度显示
     setTimeout(() => {
       setUploading(false)
       setUploadProgress([])
@@ -181,7 +159,7 @@ export default function KnowledgePage() {
   }
 
   // 小程序端批量上传
-  const handleMiniAppUpload = async (isAdminLibrary: boolean) => {
+  const handleMiniAppUpload = async () => {
     const userId = Taro.getStorageSync('userId')
     if (!userId) {
       Taro.showToast({ title: '请先登录', icon: 'none' })
@@ -190,15 +168,14 @@ export default function KnowledgePage() {
     }
 
     Taro.chooseMessageFile({
-      count: 100, // 支持最多100个文件
+      count: 100,
       type: 'file',
       extension: ['pdf', 'doc', 'docx', 'txt', 'xls', 'xlsx'],
       success: async (res) => {
-        const files = res.tempFiles
-        console.log('小程序批量选择文件:', files.length, '个')
+        const selectedFiles = res.tempFiles
+        console.log('小程序批量选择文件:', selectedFiles.length, '个')
         
-        // 初始化上传进度
-        const progressList: UploadProgress[] = files.map(f => ({
+        const progressList: UploadProgress[] = selectedFiles.map(f => ({
           filename: f.name || f.path.split('/').pop() || '未知文件',
           status: 'pending'
         }))
@@ -208,10 +185,9 @@ export default function KnowledgePage() {
         let successCount = 0
         let errorCount = 0
         
-        for (let i = 0; i < files.length; i++) {
-          const file = files[i]
+        for (let i = 0; i < selectedFiles.length; i++) {
+          const file = selectedFiles[i]
           
-          // 更新状态为上传中
           setUploadProgress(prev => prev.map((p, idx) => 
             idx === i ? { ...p, status: 'uploading' } : p
           ))
@@ -223,13 +199,12 @@ export default function KnowledgePage() {
               name: 'file',
               formData: {
                 userId,
-                category: isAdminLibrary ? '法律法规' : '用户上传',
-                isAdminOnly: isAdminLibrary ? 'true' : 'false'
+                category: currentCategory.current,
+                isAdminOnly: 'true'
               }
             })
             
             const response = typeof uploadRes.data === 'string' ? JSON.parse(uploadRes.data) : uploadRes.data
-            console.log(`上传 ${file.name}:`, response)
             
             if (response?.code === 200) {
               successCount++
@@ -270,47 +245,20 @@ export default function KnowledgePage() {
     })
   }
 
-  // 上传到主知识库（仅管理员）
-  const handleAdminUpload = () => {
-    if (!isAdmin) {
-      Taro.showToast({ title: '仅管理员可上传', icon: 'none' })
-      return
-    }
-    handleUpload(true)
-  }
-
-  // 上传到用户知识库（所有人）
-  const handleUserUpload = () => {
-    handleUpload(false)
-  }
-
-  const handleUpload = (isAdminLibrary: boolean) => {
-    const userId = Taro.getStorageSync('userId')
-    if (!userId) {
-      Taro.showToast({ title: '请先登录', icon: 'none' })
-      Taro.navigateTo({ url: '/pages/login/index' })
-      return
-    }
-
-    currentUploadType.current = isAdminLibrary
-
+  // 选择分类并上传
+  const handleUpload = (category: string) => {
+    currentCategory.current = category
+    
     if (isMiniApp) {
-      handleMiniAppUpload(isAdminLibrary)
+      handleMiniAppUpload()
     } else {
-      // H5 端：触发隐藏的 file input
       if (fileInputRef.current) {
         fileInputRef.current.click()
       }
     }
   }
 
-  const handleDelete = async (fileId: string, isAdminFile: boolean) => {
-    // 主知识库文件只有管理员可删除
-    if (isAdminFile && !isAdmin) {
-      Taro.showToast({ title: '仅管理员可删除', icon: 'none' })
-      return
-    }
-
+  const handleDelete = async (fileId: string) => {
     const confirmed = await Taro.showModal({
       title: '确认删除',
       content: '删除后无法恢复，是否继续？'
@@ -340,6 +288,12 @@ export default function KnowledgePage() {
     Taro.navigateBack()
   }
 
+  // 按分类分组显示文件
+  const groupedFiles = CATEGORIES.map(cat => ({
+    ...cat,
+    files: files.filter(f => f.category === cat.key)
+  }))
+
   return (
     <View className="flex flex-col h-full bg-gray-50">
       {/* 顶部导航 */}
@@ -347,13 +301,22 @@ export default function KnowledgePage() {
         <View onClick={goBack} className="p-1">
           <ArrowLeft size={24} color="#ffffff" />
         </View>
-        <Text className="block text-white text-lg font-medium ml-3">知识库管理</Text>
+        <Text className="block text-white text-lg font-medium ml-3">知识库管理（管理员专属）</Text>
+      </View>
+
+      {/* 说明 */}
+      <View className="px-4 py-3 bg-blue-50 border-b border-blue-100">
+        <Text className="block text-blue-600 text-sm">
+          📚 知识库内容仅供机器人调用，用户不可见。AI 每次回答时会自动检索相关知识。
+        </Text>
       </View>
 
       {/* 上传进度面板 */}
       {uploading && (
-        <View className="px-4 py-3 bg-blue-50 border-b border-blue-100">
-          <Text className="block text-blue-600 font-medium mb-2">批量上传进度</Text>
+        <View className="px-4 py-3 bg-green-50 border-b border-green-100">
+          <Text className="block text-green-600 font-medium mb-2">
+            批量上传到「{currentCategory.current}」分类
+          </Text>
           <ScrollView scrollY className="max-h-40">
             {uploadProgress.map((p, idx) => (
               <View key={idx} className="flex flex-row items-center gap-2 py-1">
@@ -377,106 +340,76 @@ export default function KnowledgePage() {
             <Text className="block text-gray-500">加载中...</Text>
           </View>
         ) : (
-          <View className="flex flex-col gap-6">
-            {/* 主知识库（管理员专属） */}
+          <View className="flex flex-col gap-4">
+            {/* 分类上传按钮 */}
             <Card className="shadow-md">
               <CardContent className="p-4">
-                <View className="flex flex-row items-center justify-between mb-4">
-                  <View className="flex flex-row items-center gap-2">
-                    <Shield size={20} color="#1E3A5F" />
-                    <Text className="block text-[#1E3A5F] font-semibold">主知识库</Text>
-                    {!isAdmin && <Lock size={16} color="#999" />}
-                  </View>
-                  {isAdmin && (
-                    <Button size="sm" onClick={handleAdminUpload}>
-                      <View className="flex flex-row items-center gap-1">
-                        <Upload size={16} color="#1E3A5F" />
-                        <Text>批量上传</Text>
-                      </View>
-                    </Button>
-                  )}
-                </View>
-                
-                <Text className="block text-gray-500 text-xs mb-3">
-                  {isAdmin ? '管理员可批量上传法律法规、判定标准、模板（支持多选）' : '仅管理员可管理，机器人自动调用'}
-                </Text>
-
-                {/* 文件列表 */}
+                <Text className="block text-[#1E3A5F] font-semibold mb-3">按分类批量上传</Text>
                 <View className="flex flex-col gap-2">
-                  {adminFiles.map(file => (
-                    <View key={file.id} className="flex flex-row items-center justify-between bg-gray-50 rounded-lg p-3">
+                  {CATEGORIES.map(cat => (
+                    <View 
+                      key={cat.key}
+                      className="flex flex-row items-center justify-between bg-gray-50 rounded-lg p-3"
+                    >
                       <View className="flex flex-row items-center gap-2">
-                        <FileText size={18} color="#1E3A5F" />
+                        <FolderOpen size={18} color="#1E3A5F" />
                         <View className="flex flex-col">
-                          <Text className="block text-sm font-medium">{file.filename}</Text>
-                          <Text className="block text-xs text-gray-500">{file.category} · {file.createdAt}</Text>
+                          <Text className="block text-sm font-medium">{cat.label}</Text>
+                          <Text className="block text-xs text-gray-500">{cat.desc}</Text>
                         </View>
                       </View>
-                      {isAdmin && (
-                        <View onClick={() => handleDelete(file.id, true)} className="p-1">
+                      <Button size="sm" onClick={() => handleUpload(cat.key)}>
+                        <View className="flex flex-row items-center gap-1">
+                          <Upload size={16} color="#1E3A5F" />
+                          <Text>上传</Text>
+                        </View>
+                      </Button>
+                    </View>
+                  ))}
+                </View>
+              </CardContent>
+            </Card>
+
+            {/* 各分类文件列表 */}
+            {groupedFiles.map(group => (
+              <Card key={group.key} className="shadow-md">
+                <CardContent className="p-4">
+                  <View className="flex flex-row items-center gap-2 mb-3">
+                    <FolderOpen size={20} color="#1E3A5F" />
+                    <Text className="block text-[#1E3A5F] font-semibold">{group.label}</Text>
+                    <Text className="block text-xs text-gray-500">({group.files.length}个文件)</Text>
+                  </View>
+                  
+                  <View className="flex flex-col gap-2">
+                    {group.files.map(file => (
+                      <View key={file.id} className="flex flex-row items-center justify-between bg-gray-50 rounded-lg p-3">
+                        <View className="flex flex-row items-center gap-2 flex-1">
+                          <FileText size={18} color="#666" />
+                          <View className="flex flex-col flex-1">
+                            <Text className="block text-sm font-medium truncate">{file.filename}</Text>
+                            <Text className="block text-xs text-gray-500">{file.createdAt}</Text>
+                          </View>
+                        </View>
+                        <View onClick={() => handleDelete(file.id)} className="p-1">
                           <Trash2 size={18} color="#EF4444" />
                         </View>
-                      )}
-                    </View>
-                  ))}
-                  {adminFiles.length === 0 && (
-                    <View className="flex items-center justify-center py-4">
-                      <Text className="block text-gray-400 text-sm">暂无文件</Text>
-                    </View>
-                  )}
-                </View>
-              </CardContent>
-            </Card>
-
-            {/* 用户知识库（公开） */}
-            <Card className="shadow-md">
-              <CardContent className="p-4">
-                <View className="flex flex-row items-center justify-between mb-4">
-                  <View className="flex flex-row items-center gap-2">
-                    <FileText size={20} color="#666" />
-                    <Text className="block text-gray-700 font-semibold">用户上传区</Text>
+                      </View>
+                    ))}
+                    {group.files.length === 0 && (
+                      <View className="flex items-center justify-center py-4">
+                        <Text className="block text-gray-400 text-sm">暂无文件，点击上方上传按钮添加</Text>
+                      </View>
+                    )}
                   </View>
-                  <Button size="sm" onClick={handleUserUpload}>
-                    <View className="flex flex-row items-center gap-1">
-                      <Upload size={16} color="#1E3A5F" />
-                      <Text>批量上传</Text>
-                    </View>
-                  </Button>
-                </View>
-                
-                <Text className="block text-gray-500 text-xs mb-3">
-                  用户可批量上传文件（支持多选），机器人自动识别并存储
-                </Text>
-
-                {/* 文件列表 */}
-                <View className="flex flex-col gap-2">
-                  {userFiles.map(file => (
-                    <View key={file.id} className="flex flex-row items-center justify-between bg-gray-50 rounded-lg p-3">
-                      <View className="flex flex-row items-center gap-2">
-                        <FileText size={18} color="#666" />
-                        <View className="flex flex-col">
-                          <Text className="block text-sm font-medium">{file.filename}</Text>
-                          <Text className="block text-xs text-gray-500">{file.category} · {file.createdAt}</Text>
-                        </View>
-                      </View>
-                      <View onClick={() => handleDelete(file.id, false)} className="p-1">
-                        <Trash2 size={18} color="#EF4444" />
-                      </View>
-                    </View>
-                  ))}
-                  {userFiles.length === 0 && (
-                    <View className="flex items-center justify-center py-4">
-                      <Text className="block text-gray-400 text-sm">暂无文件</Text>
-                    </View>
-                  )}
-                </View>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            ))}
 
             {/* 提示说明 */}
             <View className="flex flex-col items-center py-4">
               <Text className="block text-gray-400 text-xs text-center">
-                点击上传按钮可一次性选择多个文件{'\n'}
+                知识库内容仅管理员可见，用户无法访问{'\n'}
+                AI 机器人每次回答时自动检索相关内容{'\n'}
                 支持 PDF、Word、TXT、Excel 格式
               </Text>
             </View>
