@@ -192,7 +192,7 @@ export default function Index() {
 
   // 底部区域总高度计算：快捷操作约55px + 输入区域约62px + 功能栏约44px = 约161px
   // 加上 TabBar 约50px = 约211px
-  const BOTTOM_HEIGHT = '190px' // 底部固定区域高度 + TabBar（快捷操作+输入框约140px + TabBar 50px）
+
 
   return (
     <View style={{ height: '100%', backgroundColor: '#F5F5F5', display: 'flex', flexDirection: 'column' }}>
@@ -218,11 +218,10 @@ export default function Index() {
         </View>
       </View>
 
-      {/* 消息列表区域 - 添加底部 padding 避免被固定元素遮挡 */}
+      {/* 消息列表区域 - flex 布局自动填充 */}
       <ScrollView
         scrollY
         style={{
-          marginBottom: BOTTOM_HEIGHT, // 底部固定区域高度
           padding: '16px',
           flex: 1
         }}
@@ -241,16 +240,11 @@ export default function Index() {
         <View style={{ height: '20px' }} />
       </ScrollView>
 
-      {/* 底部区域 - 固定在 TabBar 上方 */}
+      {/* 底部区域 - flex 容器最后一个元素 */}
       <View 
         style={{
-          position: 'fixed',
-          bottom: '50px', // TabBar 高度
-          left: 0,
-          right: 0,
           backgroundColor: '#fff',
-          borderTop: '1px solid #E5E5E5',
-          zIndex: 99
+          borderTop: '1px solid #E5E5E5'
         }}
       >
         {/* 快捷操作按钮 */}
