@@ -250,10 +250,10 @@ export default function Index() {
         </View>
       </View>
 
-      {/* 消息列表区域 - flex: 1 自动填充剩余空间 */}
+      {/* 消息列表区域 - 使用 style 设置高度，确保滚动正常 */}
       <ScrollView
         scrollY
-        className="flex-1 px-4 py-2"
+        style={{ flex: 1, paddingLeft: '16px', paddingRight: '16px', paddingTop: '8px', paddingBottom: '8px' }}
         scrollWithAnimation
       >
         {messages.map(msg => renderMessage(msg))}
