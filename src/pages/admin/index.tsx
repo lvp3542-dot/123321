@@ -6,7 +6,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { 
   ArrowLeft, Users, FileText, ChartBarBig, Upload, Trash2, 
-  Shield, Search, Gift, Crown, CircleAlert
+  Shield, Search, Gift, Crown, CircleAlert, Database, MessageSquare, TrendingUp
 } from 'lucide-react-taro'
 import { Network } from '@/network'
 
@@ -34,24 +34,17 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'knowledge'>('stats')
   
-  // 统计数据
   const [stats, setStats] = useState<Statistics | null>(null)
-  
-  // 用户列表
   const [users, setUsers] = useState<UserItem[]>([])
   const [userPage, setUserPage] = useState(1)
   const [userTotal, setUserTotal] = useState(0)
   const [searchKeyword, setSearchKeyword] = useState('')
-  
-  // 知识库文件
   const [knowledgeFiles, setKnowledgeFiles] = useState<any[]>([])
   
-  // 积分赠送弹窗
   const [showGiftModal, setShowGiftModal] = useState(false)
   const [giftUserId, setGiftUserId] = useState('')
   const [giftAmount, setGiftAmount] = useState('')
   
-  // 设置管理员弹窗
   const [showAdminModal, setShowAdminModal] = useState(false)
   const [adminUserId, setAdminUserId] = useState('')
   const [adminCurrentStatus, setAdminCurrentStatus] = useState(false)
@@ -68,7 +61,6 @@ export default function AdminPage() {
     }
   }, [isAdmin, activeTab, userPage])
 
-  // 检查管理员身份
   const checkAdminStatus = async () => {
     const userId = Taro.getStorageSync('userId')
     if (!userId) {
@@ -96,7 +88,6 @@ export default function AdminPage() {
     setLoading(false)
   }
 
-  // 获取统计数据
   const fetchStatistics = async () => {
     const userId = Taro.getStorageSync('userId')
     try {
@@ -113,7 +104,6 @@ export default function AdminPage() {
     }
   }
 
-  // 获取用户列表
   const fetchUsers = async () => {
     const userId = Taro.getStorageSync('userId')
     try {
@@ -131,7 +121,6 @@ export default function AdminPage() {
     }
   }
 
-  // 搜索用户
   const handleSearchUser = async () => {
     if (!searchKeyword.trim()) {
       fetchUsers()
@@ -151,14 +140,12 @@ export default function AdminPage() {
     }
   }
 
-  // 设置管理员
   const handleSetAdmin = async (targetUserId: string, currentIsAdmin: boolean) => {
     setAdminUserId(targetUserId)
     setAdminCurrentStatus(currentIsAdmin)
     setShowAdminModal(true)
   }
 
-  // 确认设置管理员
   const confirmSetAdmin = async () => {
     const userId = Taro.getStorageSync('userId')
     setShowAdminModal(false)
@@ -180,14 +167,12 @@ export default function AdminPage() {
     }
   }
 
-  // 赠送积分
   const handleGiftCredits = async (targetUserId: string) => {
     setGiftUserId(targetUserId)
     setGiftAmount('')
     setShowGiftModal(true)
   }
 
-  // 确认赠送积分
   const confirmGiftCredits = async () => {
     const userId = Taro.getStorageSync('userId')
     const amount = parseInt(giftAmount)
@@ -216,7 +201,6 @@ export default function AdminPage() {
     }
   }
 
-  // 获取知识库文件
   const fetchKnowledgeFiles = async () => {
     try {
       const res = await Network.request({
@@ -231,7 +215,6 @@ export default function AdminPage() {
     }
   }
 
-  // 上传知识库文件
   const handleUploadKnowledge = () => {
     Taro.chooseMessageFile({
       count: 1,
@@ -273,7 +256,6 @@ export default function AdminPage() {
     })
   }
 
-  // 删除知识库文件
   const handleDeleteFile = async (fileId: string) => {
     const userId = Taro.getStorageSync('userId')
     const confirmed = await Taro.showModal({
@@ -304,58 +286,90 @@ export default function AdminPage() {
 
   if (loading) {
     return (
-      <View className="flex items-center justify-center h-full bg-gray-50">
-        <Text className="block text-gray-500">正在验证管理员权限...</Text>
+      <View className="flex flex-col items-center justify-center h-full bg-gradient-to-b from-slate-900 to-slate-800">
+        <View className="animate-pulse">
+          <Shield size={48} color="#60A5FA" />
+        </View>
+        <Text className="block text-slate-300 mt-4">正在验证管理员权限...</Text>
       </View>
     )
   }
 
   if (!isAdmin) {
     return (
-      <View className="flex flex-col items-center justify-center h-full bg-gray-50">
-        <CircleAlert size={48} color="#EF4444" />
-        <Text className="block text-gray-700 text-lg mt-4">需要管理员权限</Text>
-        <Button className="mt-4" onClick={goBack}>返回</Button>
+      <View className="flex flex-col items-center justify-center h-full bg-gradient-to-b from-slate-900 to-slate-800">
+        <View className="w-16 h-16 rounded-full bg-red-500 bg-opacity-20 flex items-center justify-center mb-4">
+          <CircleAlert size={32} color="#EF4444" />
+        </View>
+        <Text className="block text-white text-lg font-medium">需要管理员权限</Text>
+        <Text className="block text-slate-400 text-sm mt-2">请联系管理员获取权限</Text>
+        <Button 
+          className="mt-6 bg-slate-700 hover:bg-slate-600 text-white" 
+          onClick={goBack}
+        >
+          返回首页
+        </Button>
       </View>
     )
   }
 
   return (
-    <View className="flex flex-col h-full bg-gray-50">
+    <View className="flex flex-col h-full bg-slate-50">
       {/* 顶部导航 */}
-      <View className="flex flex-row items-center px-4 py-3 bg-[#1E3A5F]">
-        <View onClick={goBack} className="p-1">
-          <ArrowLeft size={24} color="#ffffff" />
+      <View className="flex flex-row items-center px-4 py-4 bg-gradient-to-r from-slate-900 to-slate-800 shadow-lg">
+        <View onClick={goBack} className="p-2 rounded-lg bg-slate-700 bg-opacity-50 active:bg-slate-700">
+          <ArrowLeft size={22} color="#ffffff" />
         </View>
-        <Text className="block text-white text-lg font-medium ml-3">管理后台</Text>
-        <View className="flex flex-row items-center ml-auto gap-1">
-          <Crown size={18} color="#FFD700" />
-          <Text className="block text-yellow-400 text-xs">管理员</Text>
+        <View className="flex flex-row items-center ml-3 gap-2">
+          <Shield size={24} color="#60A5FA" />
+          <Text className="block text-white text-xl font-bold">管理后台</Text>
+        </View>
+        <View className="flex flex-row items-center ml-auto bg-amber-500 bg-opacity-20 px-3 py-1 rounded-full">
+          <Crown size={16} color="#FCD34D" />
+          <Text className="block text-amber-300 text-sm ml-1">管理员</Text>
         </View>
       </View>
 
-      {/* Tab 切换 */}
-      <View className="flex flex-row bg-white border-b border-gray-200">
+      {/* Tab 导航 - 大按钮样式 */}
+      <View className="flex flex-row bg-white px-4 py-3 gap-2 shadow-sm">
         <View 
           onClick={() => setActiveTab('stats')}
-          className={`flex flex-row items-center justify-center flex-1 py-3 ${activeTab === 'stats' ? 'border-b-2 border-[#1E3A5F]' : ''}`}
+          className={`flex flex-col items-center justify-center flex-1 py-3 rounded-xl transition-all ${
+            activeTab === 'stats' 
+              ? 'bg-gradient-to-b from-blue-500 to-blue-600 shadow-md' 
+              : 'bg-slate-100 active:bg-slate-200'
+          }`}
         >
-          <ChartBarBig size={18} color={activeTab === 'stats' ? '#1E3A5F' : '#999'} />
-          <Text className={`block ml-1 ${activeTab === 'stats' ? 'text-[#1E3A5F]' : 'text-gray-500'}`}>统计</Text>
+          <ChartBarBig size={24} color={activeTab === 'stats' ? '#ffffff' : '#64748B'} />
+          <Text className={`block mt-1 font-medium ${activeTab === 'stats' ? 'text-white' : 'text-slate-600'}`}>
+            数据统计
+          </Text>
         </View>
         <View 
           onClick={() => setActiveTab('users')}
-          className={`flex flex-row items-center justify-center flex-1 py-3 ${activeTab === 'users' ? 'border-b-2 border-[#1E3A5F]' : ''}`}
+          className={`flex flex-col items-center justify-center flex-1 py-3 rounded-xl transition-all ${
+            activeTab === 'users' 
+              ? 'bg-gradient-to-b from-emerald-500 to-emerald-600 shadow-md' 
+              : 'bg-slate-100 active:bg-slate-200'
+          }`}
         >
-          <Users size={18} color={activeTab === 'users' ? '#1E3A5F' : '#999'} />
-          <Text className={`block ml-1 ${activeTab === 'users' ? 'text-[#1E3A5F]' : 'text-gray-500'}`}>用户</Text>
+          <Users size={24} color={activeTab === 'users' ? '#ffffff' : '#64748B'} />
+          <Text className={`block mt-1 font-medium ${activeTab === 'users' ? 'text-white' : 'text-slate-600'}`}>
+            用户管理
+          </Text>
         </View>
         <View 
           onClick={() => setActiveTab('knowledge')}
-          className={`flex flex-row items-center justify-center flex-1 py-3 ${activeTab === 'knowledge' ? 'border-b-2 border-[#1E3A5F]' : ''}`}
+          className={`flex flex-col items-center justify-center flex-1 py-3 rounded-xl transition-all ${
+            activeTab === 'knowledge' 
+              ? 'bg-gradient-to-b from-amber-500 to-amber-600 shadow-md' 
+              : 'bg-slate-100 active:bg-slate-200'
+          }`}
         >
-          <FileText size={18} color={activeTab === 'knowledge' ? '#1E3A5F' : '#999'} />
-          <Text className={`block ml-1 ${activeTab === 'knowledge' ? 'text-[#1E3A5F]' : 'text-gray-500'}`}>知识库</Text>
+          <Database size={24} color={activeTab === 'knowledge' ? '#ffffff' : '#64748B'} />
+          <Text className={`block mt-1 font-medium ${activeTab === 'knowledge' ? 'text-white' : 'text-slate-600'}`}>
+            知识库
+          </Text>
         </View>
       </View>
 
@@ -365,62 +379,85 @@ export default function AdminPage() {
           <View className="flex flex-col gap-4">
             {stats && (
               <>
-                {/* 核心数据卡片 */}
-                <View className="flex flex-row gap-3">
-                  <Card className="flex-1 shadow-md">
+                {/* 核心数据 - 2x2 网格 */}
+                <View className="grid grid-cols-2 gap-3">
+                  <Card className="shadow-lg border-0 bg-gradient-to-br from-blue-500 to-blue-600">
                     <CardContent className="p-4 flex flex-col items-center">
-                      <Users size={24} color="#1E3A5F" />
-                      <Text className="block text-2xl font-bold text-[#1E3A5F] mt-2">{stats.userCount}</Text>
-                      <Text className="block text-xs text-gray-500">用户总数</Text>
+                      <View className="w-12 h-12 rounded-full bg-white bg-opacity-20 flex items-center justify-center">
+                        <Users size={28} color="#ffffff" />
+                      </View>
+                      <Text className="block text-3xl font-bold text-white mt-2">{stats.userCount}</Text>
+                      <Text className="block text-blue-100 text-sm">注册用户</Text>
                     </CardContent>
                   </Card>
-                  <Card className="flex-1 shadow-md">
+                  
+                  <Card className="shadow-lg border-0 bg-gradient-to-br from-red-500 to-red-600">
                     <CardContent className="p-4 flex flex-col items-center">
-                      <CircleAlert size={24} color="#EF4444" />
-                      <Text className="block text-2xl font-bold text-[#1E3A5F] mt-2">{stats.hazardCount}</Text>
-                      <Text className="block text-xs text-gray-500">隐患记录</Text>
+                      <View className="w-12 h-12 rounded-full bg-white bg-opacity-20 flex items-center justify-center">
+                        <CircleAlert size={28} color="#ffffff" />
+                      </View>
+                      <Text className="block text-3xl font-bold text-white mt-2">{stats.hazardCount}</Text>
+                      <Text className="block text-red-100 text-sm">隐患记录</Text>
                     </CardContent>
                   </Card>
-                </View>
-
-                <View className="flex flex-row gap-3">
-                  <Card className="flex-1 shadow-md">
+                  
+                  <Card className="shadow-lg border-0 bg-gradient-to-br from-emerald-500 to-emerald-600">
                     <CardContent className="p-4 flex flex-col items-center">
-                      <Shield size={24} color="#10B981" />
-                      <Text className="block text-2xl font-bold text-[#1E3A5F] mt-2">{stats.trainingCount}</Text>
-                      <Text className="block text-xs text-gray-500">培训记录</Text>
+                      <View className="w-12 h-12 rounded-full bg-white bg-opacity-20 flex items-center justify-center">
+                        <Shield size={28} color="#ffffff" />
+                      </View>
+                      <Text className="block text-3xl font-bold text-white mt-2">{stats.trainingCount}</Text>
+                      <Text className="block text-emerald-100 text-sm">培训记录</Text>
                     </CardContent>
                   </Card>
-                  <Card className="flex-1 shadow-md">
+                  
+                  <Card className="shadow-lg border-0 bg-gradient-to-br from-amber-500 to-amber-600">
                     <CardContent className="p-4 flex flex-col items-center">
-                      <FileText size={24} color="#F59E0B" />
-                      <Text className="block text-2xl font-bold text-[#1E3A5F] mt-2">{stats.knowledgeCount}</Text>
-                      <Text className="block text-xs text-gray-500">知识库文件</Text>
+                      <View className="w-12 h-12 rounded-full bg-white bg-opacity-20 flex items-center justify-center">
+                        <FileText size={28} color="#ffffff" />
+                      </View>
+                      <Text className="block text-3xl font-bold text-white mt-2">{stats.knowledgeCount}</Text>
+                      <Text className="block text-amber-100 text-sm">知识库文件</Text>
                     </CardContent>
                   </Card>
                 </View>
 
                 {/* 今日数据 */}
-                <Card className="shadow-md">
-                  <CardContent className="p-4">
-                    <Text className="block text-[#1E3A5F] font-semibold mb-3">今日数据</Text>
-                    <View className="flex flex-row justify-between">
-                      <View className="flex flex-col">
-                        <Text className="block text-xl font-bold">{stats.todayChatCount}</Text>
-                        <Text className="block text-xs text-gray-500">对话次数</Text>
+                <Card className="shadow-lg border-0 bg-white">
+                  <CardContent className="p-5">
+                    <View className="flex flex-row items-center gap-2 mb-4">
+                      <TrendingUp size={20} color="#3B82F6" />
+                      <Text className="block text-slate-800 font-bold text-lg">今日数据</Text>
+                    </View>
+                    <View className="flex flex-row justify-around">
+                      <View className="flex flex-col items-center bg-blue-50 px-4 py-3 rounded-xl">
+                        <MessageSquare size={24} color="#3B82F6" />
+                        <Text className="block text-2xl font-bold text-blue-600 mt-1">{stats.todayChatCount}</Text>
+                        <Text className="block text-slate-500 text-sm">对话次数</Text>
                       </View>
-                      <View className="flex flex-col">
-                        <Text className="block text-xl font-bold">{stats.totalCreditsConsumed}</Text>
-                        <Text className="block text-xs text-gray-500">总积分消耗</Text>
+                      <View className="flex flex-col items-center bg-purple-50 px-4 py-3 rounded-xl">
+                        <TrendingUp size={24} color="#9333EA" />
+                        <Text className="block text-2xl font-bold text-purple-600 mt-1">{stats.totalCreditsConsumed}</Text>
+                        <Text className="block text-slate-500 text-sm">积分消耗</Text>
                       </View>
-                      <View className="flex flex-col">
-                        <Text className="block text-xl font-bold">{stats.rectificationCount}</Text>
-                        <Text className="block text-xs text-gray-500">整改记录</Text>
+                      <View className="flex flex-col items-center bg-orange-50 px-4 py-3 rounded-xl">
+                        <Shield size={24} color="#EA580C" />
+                        <Text className="block text-2xl font-bold text-orange-600 mt-1">{stats.rectificationCount}</Text>
+                        <Text className="block text-slate-500 text-sm">整改记录</Text>
                       </View>
                     </View>
                   </CardContent>
                 </Card>
               </>
+            )}
+            
+            {!stats && (
+              <View className="flex flex-col items-center justify-center py-12">
+                <View className="w-16 h-16 rounded-full bg-slate-200 flex items-center justify-center">
+                  <ChartBarBig size={32} color="#94A3B8" />
+                </View>
+                <Text className="block text-slate-500 mt-4">正在加载统计数据...</Text>
+              </View>
             )}
           </View>
         )}
@@ -429,45 +466,58 @@ export default function AdminPage() {
         {activeTab === 'users' && (
           <View className="flex flex-col gap-4">
             {/* 搜索框 */}
-            <View className="flex flex-row gap-2 items-center">
-              <View className="flex-1 bg-white rounded-lg px-3 py-2 border border-gray-200">
-                <Input
-                  className="w-full"
-                  placeholder="搜索用户昵称或 openid"
-                  value={searchKeyword}
-                  onInput={(e) => setSearchKeyword(e.detail.value)}
-                />
-              </View>
-              <Button size="sm" onClick={handleSearchUser}>
-                <Search size={16} color="#1E3A5F" />
-              </Button>
-            </View>
+            <Card className="shadow-lg border-0 bg-white">
+              <CardContent className="p-4">
+                <View className="flex flex-row gap-3 items-center">
+                  <View className="flex-1 bg-slate-100 rounded-xl px-4 py-2">
+                    <Input
+                      className="w-full bg-transparent text-slate-700"
+                      placeholder="搜索用户昵称..."
+                      value={searchKeyword}
+                      onInput={(e) => setSearchKeyword(e.detail.value)}
+                    />
+                  </View>
+                  <Button 
+                    className="bg-emerald-500 hover:bg-emerald-600 text-white px-4 rounded-xl"
+                    onClick={handleSearchUser}
+                  >
+                    <Search size={18} color="#ffffff" />
+                  </Button>
+                </View>
+              </CardContent>
+            </Card>
 
             {/* 用户列表 */}
             <View className="flex flex-col gap-3">
               {users.map(user => (
-                <Card key={user.id} className="shadow-md">
+                <Card key={user.id} className="shadow-lg border-0 bg-white">
                   <CardContent className="p-4">
-                    <View className="flex flex-row items-center justify-between">
-                      <View className="flex flex-row items-center gap-3">
-                        <View className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center">
-                          {user.avatar_url ? (
-                            <Image src={user.avatar_url} className="w-10 h-10 rounded-full" />
-                          ) : (
-                            <Users size={20} color="#999" />
+                    <View className="flex flex-row items-center">
+                      {/* 头像 */}
+                      <View className="w-12 h-12 rounded-full bg-gradient-to-br from-slate-300 to-slate-400 flex items-center justify-center shadow-md">
+                        {user.avatar_url ? (
+                          <Image src={user.avatar_url} className="w-12 h-12 rounded-full" />
+                        ) : (
+                          <Users size={24} color="#ffffff" />
+                        )}
+                      </View>
+                      
+                      {/* 用户信息 */}
+                      <View className="flex flex-col ml-3 flex-1">
+                        <View className="flex flex-row items-center gap-2">
+                          <Text className="block text-slate-800 font-bold">{user.nick_name || '未命名用户'}</Text>
+                          {user.is_admin && (
+                            <View className="flex flex-row items-center bg-amber-100 px-2 py-1 rounded-full">
+                              <Crown size={12} color="#F59E0B" />
+                              <Text className="block text-amber-700 text-xs ml-1">管理员</Text>
+                            </View>
                           )}
                         </View>
-                        <View className="flex flex-col">
-                          <View className="flex flex-row items-center gap-2">
-                            <Text className="block font-medium">{user.nick_name || '未命名用户'}</Text>
-                            {user.is_admin && (
-                              <View className="flex flex-row items-center gap-1 bg-yellow-100 px-2 py-1 rounded">
-                                <Crown size={12} color="#F59E0B" />
-                                <Text className="block text-xs text-yellow-600">管理员</Text>
-                              </View>
-                            )}
+                        <View className="flex flex-row items-center mt-1 gap-2">
+                          <View className="flex flex-row items-center bg-emerald-100 px-2 py-1 rounded">
+                            <Gift size={14} color="#10B981" />
+                            <Text className="block text-emerald-700 text-sm ml-1">{user.balance} 积分</Text>
                           </View>
-                          <Text className="block text-xs text-gray-500">积分: {user.balance}</Text>
                         </View>
                       </View>
                       
@@ -475,19 +525,25 @@ export default function AdminPage() {
                       <View className="flex flex-row gap-2">
                         <View 
                           onClick={() => handleSetAdmin(user.id, user.is_admin)}
-                          className="p-2 rounded bg-gray-100"
+                          className={`flex flex-col items-center justify-center px-3 py-2 rounded-xl ${
+                            user.is_admin ? 'bg-red-100 active:bg-red-200' : 'bg-amber-100 active:bg-amber-200'
+                          }`}
                         >
                           {user.is_admin ? (
-                            <Shield size={16} color="#EF4444" />
+                            <Shield size={20} color="#EF4444" />
                           ) : (
-                            <Crown size={16} color="#F59E0B" />
+                            <Crown size={20} color="#F59E0B" />
                           )}
+                          <Text className={`block text-xs mt-1 ${user.is_admin ? 'text-red-600' : 'text-amber-600'}`}>
+                            {user.is_admin ? '取消' : '设管'}
+                          </Text>
                         </View>
                         <View 
                           onClick={() => handleGiftCredits(user.id)}
-                          className="p-2 rounded bg-green-100"
+                          className="flex flex-col items-center justify-center bg-emerald-100 active:bg-emerald-200 px-3 py-2 rounded-xl"
                         >
-                          <Gift size={16} color="#10B981" />
+                          <Gift size={20} color="#10B981" />
+                          <Text className="block text-emerald-600 text-xs mt-1">赠积分</Text>
                         </View>
                       </View>
                     </View>
@@ -496,8 +552,11 @@ export default function AdminPage() {
               ))}
               
               {users.length === 0 && (
-                <View className="flex items-center justify-center py-8">
-                  <Text className="block text-gray-400">暂无用户数据</Text>
+                <View className="flex flex-col items-center justify-center py-12">
+                  <View className="w-16 h-16 rounded-full bg-slate-200 flex items-center justify-center">
+                    <Users size={32} color="#94A3B8" />
+                  </View>
+                  <Text className="block text-slate-500 mt-4">暂无用户数据</Text>
                 </View>
               )}
             </View>
@@ -506,14 +565,16 @@ export default function AdminPage() {
             {userTotal > 20 && (
               <View className="flex flex-row justify-center gap-4 py-4">
                 <Button 
+                  className="bg-slate-200 text-slate-700"
                   size="sm" 
                   disabled={userPage <= 1}
                   onClick={() => setUserPage(userPage - 1)}
                 >
                   上一页
                 </Button>
-                <Text className="block text-gray-500">{userPage} / {Math.ceil(userTotal / 20)}</Text>
+                <Text className="block text-slate-600 font-medium">{userPage} / {Math.ceil(userTotal / 20)}</Text>
                 <Button 
+                  className="bg-slate-200 text-slate-700"
                   size="sm"
                   disabled={userPage >= Math.ceil(userTotal / 20)}
                   onClick={() => setUserPage(userPage + 1)}
@@ -528,44 +589,68 @@ export default function AdminPage() {
         {/* 知识库管理面板 */}
         {activeTab === 'knowledge' && (
           <View className="flex flex-col gap-4">
-            <Card className="shadow-md">
-              <CardContent className="p-4">
-                <View className="flex flex-row items-center justify-between mb-4">
-                  <View className="flex flex-row items-center gap-2">
-                    <Shield size={20} color="#1E3A5F" />
-                    <Text className="block text-[#1E3A5F] font-semibold">知识库文件</Text>
+            {/* 上传按钮 */}
+            <Card className="shadow-lg border-0 bg-gradient-to-r from-amber-500 to-amber-600">
+              <CardContent className="p-5">
+                <View 
+                  onClick={handleUploadKnowledge}
+                  className="flex flex-col items-center justify-center"
+                >
+                  <View className="w-14 h-14 rounded-full bg-white bg-opacity-20 flex items-center justify-center shadow-lg">
+                    <Upload size={28} color="#ffffff" />
                   </View>
-                  <Button size="sm" onClick={handleUploadKnowledge}>
-                    <View className="flex flex-row items-center gap-1">
-                      <Upload size={16} color="#1E3A5F" />
-                      <Text>上传</Text>
-                    </View>
-                  </Button>
+                  <Text className="block text-white font-bold text-lg mt-3">点击上传文件</Text>
+                  <Text className="block text-amber-100 text-sm mt-1">支持 PDF / Word / TXT / Excel</Text>
+                </View>
+              </CardContent>
+            </Card>
+
+            {/* 文件列表 */}
+            <Card className="shadow-lg border-0 bg-white">
+              <CardContent className="p-4">
+                <View className="flex flex-row items-center gap-2 mb-4">
+                  <Database size={20} color="#F59E0B" />
+                  <Text className="block text-slate-800 font-bold text-lg">知识库文件</Text>
+                  <View className="flex flex-row items-center bg-amber-100 px-2 py-1 rounded-full ml-auto">
+                    <FileText size={14} color="#F59E0B" />
+                    <Text className="block text-amber-700 text-sm ml-1">{knowledgeFiles.length} 个</Text>
+                  </View>
                 </View>
                 
-                <Text className="block text-gray-500 text-xs mb-3">
-                  管理员可上传法律法规、判定标准、模板文件
-                </Text>
-
                 <View className="flex flex-col gap-2">
                   {knowledgeFiles.map(file => (
-                    <View key={file.id} className="flex flex-row items-center justify-between bg-gray-50 rounded-lg p-3">
-                      <View className="flex flex-row items-center gap-2">
-                        <FileText size={18} color="#1E3A5F" />
+                    <View key={file.id} className="flex flex-row items-center justify-between bg-slate-50 rounded-xl p-4">
+                      <View className="flex flex-row items-center gap-3">
+                        <View className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
+                          <FileText size={20} color="#F59E0B" />
+                        </View>
                         <View className="flex flex-col">
-                          <Text className="block text-sm font-medium">{file.filename}</Text>
-                          <Text className="block text-xs text-gray-500">{file.category} · {file.createdAt}</Text>
+                          <Text className="block text-slate-800 font-medium">{file.filename}</Text>
+                          <View className="flex flex-row items-center gap-2 mt-1">
+                            <View className="bg-blue-100 px-2 py-1 rounded">
+                              <Text className="block text-blue-700 text-xs">{file.category}</Text>
+                            </View>
+                            <Text className="block text-slate-400 text-xs">{file.createdAt}</Text>
+                          </View>
                         </View>
                       </View>
-                      <View onClick={() => handleDeleteFile(file.id)} className="p-1">
+                      <View 
+                        onClick={() => handleDeleteFile(file.id)} 
+                        className="flex flex-col items-center justify-center bg-red-100 active:bg-red-200 px-3 py-2 rounded-xl"
+                      >
                         <Trash2 size={18} color="#EF4444" />
+                        <Text className="block text-red-600 text-xs mt-1">删除</Text>
                       </View>
                     </View>
                   ))}
                   
                   {knowledgeFiles.length === 0 && (
-                    <View className="flex items-center justify-center py-4">
-                      <Text className="block text-gray-400 text-sm">暂无文件</Text>
+                    <View className="flex flex-col items-center justify-center py-8">
+                      <View className="w-14 h-14 rounded-full bg-slate-200 flex items-center justify-center">
+                        <Database size={28} color="#94A3B8" />
+                      </View>
+                      <Text className="block text-slate-500 mt-3">暂无知识库文件</Text>
+                      <Text className="block text-slate-400 text-sm mt-1">点击上方按钮上传</Text>
                     </View>
                   )}
                 </View>
@@ -578,40 +663,84 @@ export default function AdminPage() {
       {/* 积分赠送弹窗 */}
       {showGiftModal && (
         <View style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <View className="bg-white rounded-lg p-4 w-80">
-            <Text className="block text-lg font-bold text-center mb-4">赠送积分</Text>
-            <View className="bg-gray-50 rounded-lg p-3 mb-4">
-              <Input
-                className="w-full"
-                type="number"
-                placeholder="请输入积分数量"
-                value={giftAmount}
-                onInput={(e) => setGiftAmount(e.detail.value)}
-              />
-            </View>
-            <View className="flex flex-row gap-3">
-              <Button className="flex-1" variant="outline" onClick={() => setShowGiftModal(false)}>取消</Button>
-              <Button className="flex-1 bg-[#1E3A5F]" onClick={confirmGiftCredits}>确认赠送</Button>
-            </View>
-          </View>
+          <Card className="w-80 shadow-2xl border-0">
+            <CardContent className="p-5">
+              <View className="flex flex-col items-center mb-4">
+                <View className="w-14 h-14 rounded-full bg-emerald-100 flex items-center justify-center">
+                  <Gift size={28} color="#10B981" />
+                </View>
+                <Text className="block text-slate-800 text-lg font-bold mt-3">赠送积分</Text>
+              </View>
+              <View className="bg-slate-100 rounded-xl p-3 mb-4">
+                <Input
+                  className="w-full bg-transparent text-slate-700 text-center text-xl font-bold"
+                  type="number"
+                  placeholder="请输入积分数量"
+                  value={giftAmount}
+                  onInput={(e) => setGiftAmount(e.detail.value)}
+                />
+              </View>
+              <View className="flex flex-row gap-3">
+                <Button 
+                  className="flex-1 bg-slate-200 text-slate-700 rounded-xl" 
+                  variant="outline" 
+                  onClick={() => setShowGiftModal(false)}
+                >
+                  取消
+                </Button>
+                <Button 
+                  className="flex-1 bg-emerald-500 text-white rounded-xl" 
+                  onClick={confirmGiftCredits}
+                >
+                  确认赠送
+                </Button>
+              </View>
+            </CardContent>
+          </Card>
         </View>
       )}
 
-      {/* 设置管理员弹窗 */}
+      {/* 管理员设置弹窗 */}
       {showAdminModal && (
         <View style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <View className="bg-white rounded-lg p-4 w-80">
-            <Text className="block text-lg font-bold text-center mb-4">
-              {adminCurrentStatus ? '取消管理员' : '设为管理员'}
-            </Text>
-            <Text className="block text-gray-600 text-center mb-4">
-              确定{adminCurrentStatus ? '取消' : '设置'}该用户的管理员权限吗？
-            </Text>
-            <View className="flex flex-row gap-3">
-              <Button className="flex-1" variant="outline" onClick={() => setShowAdminModal(false)}>取消</Button>
-              <Button className="flex-1 bg-[#1E3A5F]" onClick={confirmSetAdmin}>确认</Button>
-            </View>
-          </View>
+          <Card className="w-80 shadow-2xl border-0">
+            <CardContent className="p-5">
+              <View className="flex flex-col items-center mb-4">
+                <View className={`w-14 h-14 rounded-full flex items-center justify-center ${adminCurrentStatus ? 'bg-red-100' : 'bg-amber-100'}`}>
+                  {adminCurrentStatus ? (
+                    <Shield size={28} color="#EF4444" />
+                  ) : (
+                    <Crown size={28} color="#F59E0B" />
+                  )}
+                </View>
+                <Text className="block text-slate-800 text-lg font-bold mt-3">
+                  {adminCurrentStatus ? '取消管理员' : '设为管理员'}
+                </Text>
+              </View>
+              <Text className="block text-slate-600 text-center mb-4">
+                {adminCurrentStatus 
+                  ? '该用户将失去管理员权限' 
+                  : '该用户将获得管理员权限，可以管理知识库和用户'}
+              </Text>
+              <View className="flex flex-row gap-3">
+                <Button 
+                  className="flex-1 bg-slate-200 text-slate-700 rounded-xl" 
+                  variant="outline" 
+                  onClick={() => setShowAdminModal(false)}
+                >
+                  取消
+                </Button>
+                <Button 
+                  className={`flex-1 text-white rounded-xl ${
+                    adminCurrentStatus ? 'bg-red-500' : 'bg-amber-500'
+                  }`} 
+                  onClick={confirmSetAdmin}
+                >
+                  {adminCurrentStatus ? '确认取消' : '确认设置'}
+                </Button>
+              </View>
+            </CardContent>
+          </Card>
         </View>
       )}
     </View>
