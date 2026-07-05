@@ -195,21 +195,16 @@ export default function Index() {
   const BOTTOM_HEIGHT = '190px' // 底部固定区域高度 + TabBar（快捷操作+输入框约140px + TabBar 50px）
 
   return (
-    <View style={{ height: '100%', backgroundColor: '#F5F5F5', position: 'relative', display: 'flex', flexDirection: 'column' }}>
-      {/* 顶部导航栏 - 固定 */}
+    <View style={{ height: '100%', backgroundColor: '#F5F5F5', display: 'flex', flexDirection: 'column' }}>
+      {/* 顶部导航栏 - 作为flex容器第一个元素 */}
       <View 
         style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
           height: '52px',
           backgroundColor: '#1E3A5F',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '0 16px',
-          zIndex: 100
+          padding: '0 16px'
         }}
       >
         <View className="flex items-center">
@@ -223,11 +218,10 @@ export default function Index() {
         </View>
       </View>
 
-      {/* 消息列表区域 - 添加顶部和底部 padding 避免被固定元素遮挡 */}
+      {/* 消息列表区域 - 添加底部 padding 避免被固定元素遮挡 */}
       <ScrollView
         scrollY
         style={{
-          marginTop: '52px', // 顶部导航栏高度
           marginBottom: BOTTOM_HEIGHT, // 底部固定区域高度
           padding: '16px',
           flex: 1
