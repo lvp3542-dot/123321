@@ -314,66 +314,66 @@ export default function AdminPage() {
   }
 
   return (
-    <View className="flex flex-col h-full bg-slate-50">
+    <View style={{ display: 'flex', flexDirection: 'column', height: '100vh', backgroundColor: '#F8FAFC', position: 'relative' }}>
       {/* 顶部导航 */}
-      <View className="flex flex-row items-center px-4 py-4 bg-gradient-to-r from-slate-900 to-slate-800 shadow-lg">
-        <View onClick={goBack} className="p-2 rounded-lg bg-slate-700 bg-opacity-50 active:bg-slate-700">
+      <View style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', padding: '16px', background: 'linear-gradient(to right, #1E293B, #334155)' }}>
+        <View onClick={goBack} style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(51,65,85,0.5)' }}>
           <ArrowLeft size={22} color="#ffffff" />
         </View>
-        <View className="flex flex-row items-center ml-3 gap-2">
+        <View style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', marginLeft: '12px', gap: '8px' }}>
           <Shield size={24} color="#60A5FA" />
           <Text className="block text-white text-xl font-bold">管理后台</Text>
         </View>
-        <View className="flex flex-row items-center ml-auto bg-amber-500 bg-opacity-20 px-3 py-1 rounded-full">
+        <View style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', marginLeft: 'auto', backgroundColor: 'rgba(245,158,11,0.2)', padding: '4px 12px', borderRadius: '9999px' }}>
           <Crown size={16} color="#FCD34D" />
           <Text className="block text-amber-300 text-sm ml-1">管理员</Text>
         </View>
       </View>
 
       {/* Tab 导航 - 大按钮样式 */}
-      <View className="flex flex-row bg-white px-4 py-3 gap-2 shadow-sm">
+      <View style={{ display: 'flex', flexDirection: 'row', backgroundColor: '#ffffff', padding: '12px 16px', gap: '8px' }}>
         <View 
           onClick={() => setActiveTab('stats')}
-          className={`flex flex-col items-center justify-center flex-1 py-3 rounded-xl transition-all ${
-            activeTab === 'stats' 
-              ? 'bg-gradient-to-b from-blue-500 to-blue-600 shadow-md' 
-              : 'bg-slate-100 active:bg-slate-200'
-          }`}
+          style={{ 
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', 
+            flex: 1, padding: '12px', borderRadius: '12px',
+            backgroundColor: activeTab === 'stats' ? '#3B82F6' : '#F1F5F9'
+          }}
         >
           <ChartBarBig size={24} color={activeTab === 'stats' ? '#ffffff' : '#64748B'} />
-          <Text className={`block mt-1 font-medium ${activeTab === 'stats' ? 'text-white' : 'text-slate-600'}`}>
+          <Text style={{ marginTop: '4px', fontWeight: '500', color: activeTab === 'stats' ? '#ffffff' : '#64748B' }}>
             数据统计
           </Text>
         </View>
         <View 
           onClick={() => setActiveTab('users')}
-          className={`flex flex-col items-center justify-center flex-1 py-3 rounded-xl transition-all ${
-            activeTab === 'users' 
-              ? 'bg-gradient-to-b from-emerald-500 to-emerald-600 shadow-md' 
-              : 'bg-slate-100 active:bg-slate-200'
-          }`}
+          style={{ 
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', 
+            flex: 1, padding: '12px', borderRadius: '12px',
+            backgroundColor: activeTab === 'users' ? '#10B981' : '#F1F5F9'
+          }}
         >
           <Users size={24} color={activeTab === 'users' ? '#ffffff' : '#64748B'} />
-          <Text className={`block mt-1 font-medium ${activeTab === 'users' ? 'text-white' : 'text-slate-600'}`}>
+          <Text style={{ marginTop: '4px', fontWeight: '500', color: activeTab === 'users' ? '#ffffff' : '#64748B' }}>
             用户管理
           </Text>
         </View>
         <View 
           onClick={() => setActiveTab('knowledge')}
-          className={`flex flex-col items-center justify-center flex-1 py-3 rounded-xl transition-all ${
-            activeTab === 'knowledge' 
-              ? 'bg-gradient-to-b from-amber-500 to-amber-600 shadow-md' 
-              : 'bg-slate-100 active:bg-slate-200'
-          }`}
+          style={{ 
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', 
+            flex: 1, padding: '12px', borderRadius: '12px',
+            backgroundColor: activeTab === 'knowledge' ? '#F59E0B' : '#F1F5F9'
+          }}
         >
           <Database size={24} color={activeTab === 'knowledge' ? '#ffffff' : '#64748B'} />
-          <Text className={`block mt-1 font-medium ${activeTab === 'knowledge' ? 'text-white' : 'text-slate-600'}`}>
+          <Text style={{ marginTop: '4px', fontWeight: '500', color: activeTab === 'knowledge' ? '#ffffff' : '#64748B' }}>
             知识库
           </Text>
         </View>
       </View>
 
-      <ScrollView className="flex-1 px-4 py-4">
+      <ScrollView scrollY style={{ flex: 1, padding: '16px' }}>
         {/* 统计面板 */}
         {activeTab === 'stats' && (
           <View className="flex flex-col gap-4">
@@ -662,85 +662,87 @@ export default function AdminPage() {
 
       {/* 积分赠送弹窗 */}
       {showGiftModal && (
-        <View style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <Card className="w-80 shadow-2xl border-0">
-            <CardContent className="p-5">
-              <View className="flex flex-col items-center mb-4">
-                <View className="w-14 h-14 rounded-full bg-emerald-100 flex items-center justify-center">
-                  <Gift size={28} color="#10B981" />
-                </View>
-                <Text className="block text-slate-800 text-lg font-bold mt-3">赠送积分</Text>
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, padding: '20px' }}>
+          <View style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '24px', width: '100%', maxWidth: '320px', boxShadow: '0 4px 20px rgba(0,0,0,0.15)' }}>
+            <View className="flex flex-col items-center mb-5">
+              <View style={{ width: '56px', height: '56px', borderRadius: '28px', backgroundColor: '#D1FAE5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Gift size={28} color="#10B981" />
               </View>
-              <View className="bg-slate-100 rounded-xl p-3 mb-4">
-                <Input
-                  className="w-full bg-transparent text-slate-700 text-center text-xl font-bold"
-                  type="number"
-                  placeholder="请输入积分数量"
-                  value={giftAmount}
-                  onInput={(e) => setGiftAmount(e.detail.value)}
-                />
-              </View>
-              <View className="flex flex-row gap-3">
+              <Text className="block text-slate-800 text-lg font-bold mt-3">赠送积分</Text>
+            </View>
+            <View style={{ backgroundColor: '#F1F5F9', borderRadius: '12px', padding: '16px', marginBottom: '20px' }}>
+              <Input
+                style={{ width: '100%', backgroundColor: 'transparent', textAlign: 'center', fontSize: '24px', fontWeight: 'bold', color: '#334155' }}
+                type="number"
+                placeholder="请输入积分数量"
+                value={giftAmount}
+                onInput={(e) => setGiftAmount(e.detail.value)}
+              />
+            </View>
+            <View style={{ display: 'flex', flexDirection: 'row', gap: '12px' }}>
+              <View style={{ flex: 1 }}>
                 <Button 
-                  className="flex-1 bg-slate-200 text-slate-700 rounded-xl" 
+                  style={{ backgroundColor: '#E2E8F0', color: '#475569', borderRadius: '12px', width: '100%' }}
                   variant="outline" 
                   onClick={() => setShowGiftModal(false)}
                 >
                   取消
                 </Button>
+              </View>
+              <View style={{ flex: 1 }}>
                 <Button 
-                  className="flex-1 bg-emerald-500 text-white rounded-xl" 
+                  style={{ backgroundColor: '#10B981', color: '#ffffff', borderRadius: '12px', width: '100%' }}
                   onClick={confirmGiftCredits}
                 >
                   确认赠送
                 </Button>
               </View>
-            </CardContent>
-          </Card>
+            </View>
+          </View>
         </View>
       )}
 
       {/* 管理员设置弹窗 */}
       {showAdminModal && (
-        <View style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <Card className="w-80 shadow-2xl border-0">
-            <CardContent className="p-5">
-              <View className="flex flex-col items-center mb-4">
-                <View className={`w-14 h-14 rounded-full flex items-center justify-center ${adminCurrentStatus ? 'bg-red-100' : 'bg-amber-100'}`}>
-                  {adminCurrentStatus ? (
-                    <Shield size={28} color="#EF4444" />
-                  ) : (
-                    <Crown size={28} color="#F59E0B" />
-                  )}
-                </View>
-                <Text className="block text-slate-800 text-lg font-bold mt-3">
-                  {adminCurrentStatus ? '取消管理员' : '设为管理员'}
-                </Text>
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, padding: '20px' }}>
+          <View style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '24px', width: '100%', maxWidth: '320px', boxShadow: '0 4px 20px rgba(0,0,0,0.15)' }}>
+            <View className="flex flex-col items-center mb-5">
+              <View style={{ width: '56px', height: '56px', borderRadius: '28px', backgroundColor: adminCurrentStatus ? '#FEE2E2' : '#FEF3C7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {adminCurrentStatus ? (
+                  <Shield size={28} color="#EF4444" />
+                ) : (
+                  <Crown size={28} color="#F59E0B" />
+                )}
               </View>
-              <Text className="block text-slate-600 text-center mb-4">
-                {adminCurrentStatus 
-                  ? '该用户将失去管理员权限' 
-                  : '该用户将获得管理员权限，可以管理知识库和用户'}
+              <Text className="block text-slate-800 text-lg font-bold mt-3">
+                {adminCurrentStatus ? '取消管理员' : '设为管理员'}
               </Text>
-              <View className="flex flex-row gap-3">
+            </View>
+            <Text className="block text-slate-600 text-center mb-5">
+              {adminCurrentStatus 
+                ? '该用户将失去管理员权限' 
+                : '该用户将获得管理员权限，可以管理知识库和用户'}
+            </Text>
+            <View style={{ display: 'flex', flexDirection: 'row', gap: '12px' }}>
+              <View style={{ flex: 1 }}>
                 <Button 
-                  className="flex-1 bg-slate-200 text-slate-700 rounded-xl" 
+                  style={{ backgroundColor: '#E2E8F0', color: '#475569', borderRadius: '12px', width: '100%' }}
                   variant="outline" 
                   onClick={() => setShowAdminModal(false)}
                 >
                   取消
                 </Button>
+              </View>
+              <View style={{ flex: 1 }}>
                 <Button 
-                  className={`flex-1 text-white rounded-xl ${
-                    adminCurrentStatus ? 'bg-red-500' : 'bg-amber-500'
-                  }`} 
+                  style={{ backgroundColor: adminCurrentStatus ? '#EF4444' : '#F59E0B', color: '#ffffff', borderRadius: '12px', width: '100%' }}
                   onClick={confirmSetAdmin}
                 >
                   {adminCurrentStatus ? '确认取消' : '确认设置'}
                 </Button>
               </View>
-            </CardContent>
-          </Card>
+            </View>
+          </View>
         </View>
       )}
     </View>
