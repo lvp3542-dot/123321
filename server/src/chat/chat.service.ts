@@ -47,6 +47,7 @@ export interface SlotState {
   currentStep?: string; // 当前对话步骤
   confirmData?: boolean; // 是否确认数据
   expectingInput?: string; // 期望用户输入的类型
+  currentIntent?: string; // 当前意图（hazard_record/training_record/rectification/report/query）
 }
 
 // DeepSeek API 消息格式
@@ -117,19 +118,22 @@ export class ChatService {
     // 2. 获取或创建会话槽位状态
     const slotState = await this.getOrCreateSlotState(userId, sessionId);
 
-    // 3. 识别意图
+    // 3. 获取对话历史（最近10条）
+    const history = await this.getHistory(userId, sessionId, 10);
+
+    // 4. 识别意图
     const intent = this.recognizeIntent(message, slotState);
 
-    // 4. 生成回复
-    const response = await this.generateResponse(userId, message, slotState, intent);
+    // 5. 生成回复（传入历史对话）
+    const response = await this.generateResponse(userId, message, slotState, intent, history);
 
-    // 5. 扣除积分（每次对话消耗1积分）
+    // 6. 扣除积分（每次对话消耗1积分）
     await this.creditsService.consume(userId, 1, '对话交互');
 
-    // 6. 保存对话记录
+    // 7. 保存对话记录
     await this.saveConversation(userId, sessionId, message, response.message, intent, response.updatedSlotState);
 
-    // 7. 返回结果
+    // 8. 返回结果
     return {
       message: response.message,
       intent: intent,
@@ -138,13 +142,29 @@ export class ChatService {
     };
   }
 
-  // 获取或创建槽位状态
+  // 获取或创建槽位状态（如果无sessionId，获取用户最近的会话状态）
   private async getOrCreateSlotState(userId: string, sessionId?: string): Promise<SlotState> {
+    const supabase = getSupabaseClient();
+    
+    // 如果没有sessionId，获取用户最近的会话状态（保持对话连续性）
     if (!sessionId) {
+      const { data } = await supabase
+        .from('conversations')
+        .select('slot_state')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .single();
+      
+      // 如果有最近的会话状态且未完成，继续使用；否则创建新状态
+      const recentState = data?.slot_state as SlotState;
+      if (recentState && recentState.currentStep !== 'init' && recentState.currentStep !== 'done') {
+        return recentState;
+      }
       return { currentStep: 'init' };
     }
 
-    const supabase = getSupabaseClient();
+    // 有sessionId时，获取该会话的状态
     const { data } = await supabase
       .from('conversations')
       .select('slot_state')
@@ -161,14 +181,25 @@ export class ChatService {
   private recognizeIntent(message: string, slotState: SlotState): IntentType {
     const lowerMessage = message.toLowerCase();
     
+    // 如果当前正在进行槽位填充，保持当前意图（避免上下文丢失）
+    if (slotState.currentIntent && 
+        slotState.currentStep !== 'init' && 
+        slotState.currentStep !== 'done' &&
+        slotState.currentStep !== 'confirm') {
+      // 用户回答问题，继续当前意图
+      return slotState.currentIntent as IntentType;
+    }
+    
     // 根据当前步骤判断
     if (slotState.currentStep === 'confirm') {
-      if (lowerMessage.includes('确认') || lowerMessage.includes('是的') || lowerMessage.includes('对')) {
+      if (lowerMessage.includes('确认') || lowerMessage.includes('是的') || lowerMessage.includes('对') || lowerMessage.includes('录入')) {
         return slotState.expectingInput as IntentType;
       }
       if (lowerMessage.includes('修改') || lowerMessage.includes('不对')) {
         return 'unknown';
       }
+      // 确认阶段的其他回答，继续当前意图
+      return (slotState.currentIntent as IntentType) || 'unknown';
     }
 
     // 隐患录入关键词
@@ -220,16 +251,35 @@ export class ChatService {
 当用户说"昨天"、"今天"、"明天"、"上周"、"上周五"等相对时间时，你必须自动转换为具体日期。
 例如：用户说"昨天培训" → 你理解为"${yesterdayStr}培训"，不要再问具体时间。
 
+【重要：上下文记忆】
+你必须记住之前对话中已经收集的信息。当用户回答问题时，你要更新已有信息，而不是重复询问。
+例如：如果用户已经说了隐患类型是"顶板"，你下一轮不要再问"隐患类型是什么"。
+
+【重要：语义推断】
+用户描述可能隐含隐患类型，你需要根据描述推断：
+- 锚杆失效/锚杆松动/顶板下沉 → 顶板隐患
+- 瓦斯超限/瓦斯报警 → 瓦斯隐患
+- 风量不足/风机故障 → 通风隐患
+- 水淹/排水故障 → 水害隐患
+- 皮带断裂/运输机故障 → 运输隐患
+- 电缆破损/开关故障 → 机电隐患
+
 当前对话状态：
 - 当前步骤：${slotState.currentStep || '初始'}
 - 期望输入：${slotState.expectingInput || '无'}
+${slotState.hazardType ? `- 已记录隐患类型：${slotState.hazardType}` : ''}
+${slotState.hazardLevel ? `- 已记录隐患等级：${slotState.hazardLevel}` : ''}
+${slotState.hazardLocation ? `- 已记录隐患位置：${slotState.hazardLocation}` : ''}
+${slotState.hazardDescription ? `- 已记录隐患描述：${slotState.hazardDescription}` : ''}
+${slotState.inspectionSource ? `- 已记录检查来源：${slotState.inspectionSource}` : ''}
+${slotState.inspectionDate ? `- 已记录检查日期：${slotState.inspectionDate}` : ''}
 ${slotState.trainingDate ? `- 已记录培训时间：${slotState.trainingDate}` : ''}
 ${slotState.trainingLocation ? `- 已记录培训地点：${slotState.trainingLocation}` : ''}
 ${slotState.trainingContent ? `- 已记录培训内容：${slotState.trainingContent}` : ''}
 ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.trainingParticipantCount}人` : ''}
 
 你的职责：
-1. 隐患录入：引导用户录入隐患信息（类型、等级、位置、描述、整改期限）
+1. 隐患录入：引导用户录入隐患信息（类型、等级、位置、描述、整改期限、检查来源）
 2. 培训录入：引导用户录入培训信息（时间、地点、内容、人数）
 3. 整改记录：引导用户记录整改进度和措施
 4. 数据查询：帮助用户查询隐患、培训记录
@@ -238,9 +288,11 @@ ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.tr
 回复要求：
 - 温和、友好、专业
 - 每次回复只问一个问题，不要一次性问太多
+- **不要重复询问已经收集的信息**
 - 用户确认数据后再录入
-- 如果信息不完整，引导用户补充
-- 当用户提到相对时间（昨天、今天、上周等），自动转换为具体日期，不要重复询问时间
+- 如果信息不完整，引导用户补充缺少的信息
+- 当用户提到相对时间，自动转换为具体日期，不要重复询问
+- 当用户回答确认信息（如说"顶板"确认类型），直接更新状态，不要当成新意图
 
 隐患类型：通风、瓦斯、水害、火灾、顶板、机电、运输、其他
 隐患等级：重大隐患（根据判定标准）、一般隐患
@@ -252,16 +304,30 @@ ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.tr
     userId: string,
     message: string,
     slotState: SlotState,
-    intent?: IntentType
+    intent?: IntentType,
+    history?: any[]
   ): Promise<{ message: string; updatedSlotState: SlotState }> {
     // 构建系统提示词
     const systemPrompt = this.buildSystemPrompt(slotState, intent);
 
-    // 构建消息
+    // 构建消息数组（包含历史对话）
     const messages: DeepSeekMessage[] = [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: message },
     ];
+
+    // 添加历史对话（保持上下文连续性）
+    if (history && history.length > 0) {
+      // 按时间升序排列（从旧到新）
+      const sortedHistory = [...history].reverse();
+      for (const conv of sortedHistory) {
+        if (conv.content && conv.role) {
+          messages.push({ role: conv.role as 'user' | 'assistant', content: conv.content });
+        }
+      }
+    }
+
+    // 添加当前用户消息
+    messages.push({ role: 'user', content: message });
 
     try {
       // 调用 DeepSeek API
@@ -359,16 +425,59 @@ ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.tr
 
     // 简化的槽位更新逻辑
     if (intent === 'hazard_record') {
+      // 解析隐患日期（相对时间）
+      if (!slotState.inspectionDate) {
+        const relativeTime = parseRelativeTime(userMessage);
+        if (relativeTime) {
+          updated.inspectionDate = relativeTime;
+        }
+      }
+      
+      // 隐患类型识别：优先语义推断，再关键词匹配（避免"运输顺槽"误匹配）
       if (!slotState.hazardType) {
-        // 尝试识别隐患类型
-        const hazardTypes = ['通风', '瓦斯', '水害', '火灾', '顶板', '机电', '运输'];
-        for (const type of hazardTypes) {
-          if (lowerMessage.includes(type)) {
-            updated.hazardType = type;
-            break;
+        // 语义推断优先（更精准的识别）
+        const semanticInference: { keywords: string[], type: string }[] = [
+          { keywords: ['锚杆', '顶板下沉', '顶板冒落', '支护失效', '网片', '喷浆', '顶板'], type: '顶板' },
+          { keywords: ['瓦斯超限', '瓦斯报警', '瓦斯浓度', '瓦斯'], type: '瓦斯' },
+          { keywords: ['风量不足', '风机故障', '停风', '无风作业'], type: '通风' },
+          { keywords: ['皮带断裂', '皮带跑偏', '绞车故障', '矿车脱轨', '跑车'], type: '运输' },
+          { keywords: ['电缆破损', '开关故障', '电机烧毁', '变压器故障', '漏电'], type: '机电' },
+          { keywords: ['透水', '涌水', '积水', '水害'], type: '水害' },
+          { keywords: ['火灾', '明火', '自燃', '阻燃'], type: '火灾' },
+        ];
+        
+        for (const inference of semanticInference) {
+          for (const keyword of inference.keywords) {
+            if (lowerMessage.includes(keyword)) {
+              updated.hazardType = inference.type;
+              break;
+            }
+          }
+          if (updated.hazardType) break;
+        }
+        
+        // 关键词匹配作为兜底（排除"顺槽"、"巷道"等位置词干扰）
+        if (!updated.hazardType) {
+          const hazardTypes = ['通风', '瓦斯', '水害', '火灾', '顶板', '机电', '运输'];
+          const excludeWords = ['顺槽', '巷道', '工作面', '硐室']; // 位置词不作为类型
+          for (const type of hazardTypes) {
+            // 检查是否在位置词中（避免误匹配）
+            let isPositionWord = false;
+            for (const exclude of excludeWords) {
+              if (lowerMessage.includes(type + exclude) || lowerMessage.includes(exclude + type)) {
+                isPositionWord = true;
+                break;
+              }
+            }
+            if (lowerMessage.includes(type) && !isPositionWord) {
+              updated.hazardType = type;
+              break;
+            }
           }
         }
       }
+      
+      // 隐患等级识别
       if (!slotState.hazardLevel) {
         if (lowerMessage.includes('重大') || lowerMessage.includes('严重')) {
           updated.hazardLevel = '重大隐患';
@@ -376,7 +485,65 @@ ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.tr
           updated.hazardLevel = '一般隐患';
         }
       }
+      
+      // 检查来源识别
+      if (!slotState.inspectionSource) {
+        if (lowerMessage.includes('应急局')) {
+          updated.inspectionSource = '应急局';
+        } else if (lowerMessage.includes('矿山安全监察局') || lowerMessage.includes('监察局')) {
+          updated.inspectionSource = '矿山安全监察局';
+        } else if (lowerMessage.includes('上级公司') || lowerMessage.includes('上级')) {
+          updated.inspectionSource = '上级公司';
+        } else if (lowerMessage.includes('自查')) {
+          updated.inspectionSource = '自查';
+        }
+      }
+      
+      // 隐患位置识别（提取位置信息）
+      if (!slotState.hazardLocation) {
+        const locationPatterns = [
+          /运输顺槽[^\s，。]*/,
+          /回风顺槽[^\s，。]*/,
+          /进风顺槽[^\s，。]*/,
+          /[^\s，。]*巷道[^\s，。]*/,
+          /[^\s，。]*硐室/,
+          /采煤工作面/,
+          /掘进工作面/,
+          /\d+米处/,
+        ];
+        for (const pattern of locationPatterns) {
+          const match = userMessage.match(pattern);
+          if (match) {
+            updated.hazardLocation = match[0];
+            break;
+          }
+        }
+      }
+      
+      // 隐患描述识别（提取描述信息）
+      if (!slotState.hazardDescription) {
+        // 提取可能的描述内容
+        const descPatterns = [
+          /锚杆失效/,
+          /锚杆松动/,
+          /瓦斯超限/,
+          /风量不足/,
+          /皮带断裂/,
+          /电缆破损/,
+          /支护问题/,
+          /安全隐患/,
+        ];
+        for (const pattern of descPatterns) {
+          const match = userMessage.match(pattern);
+          if (match) {
+            updated.hazardDescription = match[0];
+            break;
+          }
+        }
+      }
+      
       updated.currentStep = 'collecting';
+      updated.currentIntent = 'hazard_record';
       updated.expectingInput = 'hazard_record';
     }
 
@@ -400,6 +567,7 @@ ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.tr
         }
       }
       updated.currentStep = 'collecting';
+      updated.currentIntent = 'training_record';
       updated.expectingInput = 'training_record';
     }
 
@@ -425,7 +593,7 @@ ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.tr
     const session = sessionId || this.generateSessionId();
 
     // 保存用户消息
-    await supabase.from('conversations').insert({
+    const userResult = await supabase.from('conversations').insert({
       session_id: session,
       user_id: userId,
       role: 'user',
@@ -433,9 +601,15 @@ ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.tr
       intent: intent,
       slot_state: slotState,
     });
+    
+    if (userResult.error) {
+      console.error('保存用户消息失败:', userResult.error);
+    } else {
+      console.log('保存用户消息成功:', session, userId);
+    }
 
     // 保存机器人回复
-    await supabase.from('conversations').insert({
+    const botResult = await supabase.from('conversations').insert({
       session_id: session,
       user_id: userId,
       role: 'assistant',
@@ -443,6 +617,12 @@ ${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.tr
       intent: intent,
       slot_state: slotState,
     });
+    
+    if (botResult.error) {
+      console.error('保存机器人回复失败:', botResult.error);
+    } else {
+      console.log('保存机器人回复成功:', session, userId);
+    }
   }
 
   // 生成会话ID
