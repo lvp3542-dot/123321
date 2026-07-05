@@ -53,7 +53,11 @@ export default function CreditsPage() {
         url: '/api/credits/packages',
         method: 'GET'
       })
-      if (packagesRes.data?.data) {
+      console.log('充值套餐响应:', packagesRes.data)
+      // 后端直接返回数组，不是包裹格式
+      if (packagesRes.data && Array.isArray(packagesRes.data)) {
+        setPackages(packagesRes.data)
+      } else if (packagesRes.data?.data && Array.isArray(packagesRes.data.data)) {
         setPackages(packagesRes.data.data)
       }
 
@@ -116,7 +120,7 @@ export default function CreditsPage() {
   }
 
   return (
-    <View className="flex flex-col min-h-screen bg-[#F5F5F5]">
+    <View className="flex flex-col bg-[#F5F5F5]" style={{ minHeight: '100vh', paddingBottom: '60px' }}>
       {/* 顶部导航 */}
       <View className="bg-[#1E3A5F] px-4 py-4 flex items-center">
         <View className="mr-3" onClick={() => Taro.navigateBack()}>

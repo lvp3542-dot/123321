@@ -62,7 +62,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <View className="flex flex-col min-h-screen bg-[#F5F5F5]">
+    <View className="flex flex-col bg-[#F5F5F5]" style={{ minHeight: '100vh', paddingBottom: '60px' }}>
       {/* 顶部导航 */}
       <View className="bg-[#1E3A5F] px-4 py-4 flex items-center">
         <View className="mr-3" onClick={() => Taro.navigateBack()}>

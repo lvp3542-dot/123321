@@ -314,7 +314,7 @@ export default function AdminPage() {
   }
 
   return (
-    <View style={{ display: 'flex', flexDirection: 'column', height: '100vh', backgroundColor: '#F8FAFC', position: 'relative' }}>
+    <View style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', paddingBottom: '60px', backgroundColor: '#F8FAFC', position: 'relative' }}>
       {/* 顶部导航 */}
       <View style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', padding: '16px', background: 'linear-gradient(to right, #1E293B, #334155)' }}>
         <View onClick={goBack} style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(51,65,85,0.5)' }}>
