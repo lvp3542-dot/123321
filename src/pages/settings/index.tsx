@@ -148,8 +148,8 @@ export default function SettingsPage() {
             </View>
             <View className="flex items-center p-4" onClick={goToExemption}>
               <FileCheck size={20} color="#10B981" />
-              <Text className="ml-3 text-sm text-gray-800">免责申请</Text>
-              <Text className="ml-auto text-xs text-gray-400">申请免责</Text>
+              <Text className="ml-3 text-sm text-gray-800">免责声明</Text>
+              <Text className="ml-auto text-xs text-gray-400">企业免责条款</Text>
             </View>
           </CardContent>
         </Card>

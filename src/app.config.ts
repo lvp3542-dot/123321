@@ -7,6 +7,8 @@ export default defineAppConfig({
     'pages/knowledge/index',
     'pages/settings/index',
     'pages/admin/index',
+    'pages/admin-feedback/index',
+    'pages/admin-exemption/index',
     'pages/hazards/index',
     'pages/hazards/add/index',
     'pages/hazards/detail/index',

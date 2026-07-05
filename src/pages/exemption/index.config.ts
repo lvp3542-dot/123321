@@ -1,3 +1,3 @@
 export default typeof definePageConfig === 'function'
-  ? definePageConfig({ navigationBarTitleText: '免责申请' })
-  : { navigationBarTitleText: '免责申请' }
+  ? definePageConfig({ navigationBarTitleText: '免责声明' })
+  : { navigationBarTitleText: '免责声明' }

@@ -1,58 +1,59 @@
 import { View, Text } from '@tarojs/components'
 import Taro from '@tarojs/taro'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { Network } from '@/network'
 
+interface ExemptionItem {
+  id: number
+  title: string
+  content: string
+  effective_date: string
+  expire_date?: string
+  status: string
+}
+
 export default function ExemptionPage() {
-  const [exemptionReason, setExemptionReason] = useState('')
-  const [relatedHazard, setRelatedHazard] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  const [exemptions, setExemptions] = useState<ExemptionItem[]>([])
+  const [loading, setLoading] = useState(true)
 
-  const handleSubmit = async () => {
-    if (!exemptionReason.trim()) {
-      Taro.showToast({ title: '请输入免责理由', icon: 'none' })
-      return
-    }
+  useEffect(() => {
+    loadExemptions()
+  }, [])
 
-    setSubmitting(true)
+  const loadExemptions = async () => {
+    setLoading(true)
     try {
-      const userId = Taro.getStorageSync('userId')
       const res = await Network.request({
-        url: '/api/exemption',
-        method: 'POST',
-        data: {
-          userId,
-          reason: exemptionReason.trim(),
-          relatedHazard: relatedHazard.trim()
-        }
+        url: '/api/exemption/list',
+        method: 'GET'
       })
-
+      
       if (res.data?.code === 200) {
-        Taro.showToast({ title: '申请已提交', icon: 'success' })
-        setExemptionReason('')
-        setRelatedHazard('')
-        setTimeout(() => {
-          Taro.navigateBack()
-        }, 1500)
-      } else {
-        Taro.showToast({ title: res.data?.msg || '提交失败', icon: 'none' })
+        setExemptions(res.data.data || [])
       }
     } catch (error) {
-      console.error('提交免责申请失败:', error)
-      Taro.showToast({ title: '提交失败，请稍后再试', icon: 'none' })
+      console.error('加载免责条款失败:', error)
     } finally {
-      setSubmitting(false)
+      setLoading(false)
     }
+  }
+
+  const viewDetail = (item: ExemptionItem) => {
+    Taro.showModal({
+      title: item.title,
+      content: item.content,
+      showCancel: false,
+      confirmText: '已知悉'
+    })
   }
 
   return (
     <View className="flex flex-col bg-[#F5F5F5]" style={{ minHeight: '100vh' }}>
       {/* 顶部导航 */}
       <View className="bg-[#1E3A5F] px-4 py-4 flex items-center">
-        <Text className="text-white text-lg font-bold">免责申请</Text>
+        <Text className="text-white text-lg font-bold">免责声明</Text>
       </View>
 
       <View className="flex-1 px-4 py-4">
@@ -60,75 +61,60 @@ export default function ExemptionPage() {
         <Card className="mb-4">
           <CardContent className="p-4">
             <Text className="block text-sm text-gray-700">
-              免责申请用于说明某些隐患未能及时整改的原因，提交后将由管理员审核。
+              以下为企业发布的免责条款和声明，请仔细阅读并知悉。
             </Text>
           </CardContent>
         </Card>
 
-        {/* 相关隐患 */}
-        <Card className="mb-4">
-          <CardContent className="p-4">
-            <Text className="block text-sm font-medium text-gray-700 mb-3">相关隐患编号（可选）</Text>
-            <View className="bg-gray-50 rounded-xl p-3">
-              <Textarea
-                style={{ width: '100%', minHeight: '80px', backgroundColor: 'transparent' }}
-                placeholder="如有多条隐患，请逐一填写编号..."
-                maxlength={200}
-                value={relatedHazard}
-                onInput={(e) => setRelatedHazard(e.detail.value)}
-              />
-            </View>
-          </CardContent>
-        </Card>
-
-        {/* 免责理由 */}
-        <Card className="mb-4">
-          <CardContent className="p-4">
-            <Text className="block text-sm font-medium text-gray-700 mb-3">免责理由</Text>
-            <View className="bg-gray-50 rounded-xl p-3">
-              <Textarea
-                style={{ width: '100%', minHeight: '150px', backgroundColor: 'transparent' }}
-                placeholder="请详细说明未能及时整改的原因..."
-                maxlength={500}
-                value={exemptionReason}
-                onInput={(e) => setExemptionReason(e.detail.value)}
-              />
-            </View>
-            <Text className="block text-xs text-gray-400 mt-2 text-right">{exemptionReason.length}/500</Text>
-          </CardContent>
-        </Card>
-
-        {/* 常见理由模板 */}
-        <Card className="mb-4">
-          <CardContent className="p-4">
-            <Text className="block text-sm font-medium text-gray-700 mb-3">常见免责理由</Text>
-            <View className="flex flex-col gap-2">
-              {[
-                '设备采购周期较长，已下单待发货',
-                '需要停产检修，已计划整改时间',
-                '涉及外部单位配合，正在协调',
-                '整改材料暂时短缺，已联系供应商',
-              ].map((reason, idx) => (
-                <View
-                  key={idx}
-                  className="bg-gray-100 rounded-lg p-2"
-                  onClick={() => setExemptionReason(reason)}
-                >
-                  <Text className="text-xs text-gray-600">{reason}</Text>
+        {loading ? (
+          <Card className="mb-4">
+            <CardContent className="p-4">
+              <Text className="block text-sm text-gray-500 text-center">加载中...</Text>
+            </CardContent>
+          </Card>
+        ) : exemptions.length === 0 ? (
+          <Card className="mb-4">
+            <CardContent className="p-4">
+              <Text className="block text-sm text-gray-500 text-center">暂无免责条款</Text>
+            </CardContent>
+          </Card>
+        ) : (
+          exemptions.map((item) => (
+            <Card key={item.id} className="mb-4">
+              <CardContent className="p-4">
+                <View className="flex flex-row items-start justify-between">
+                  <View className="flex-1">
+                    <Text className="block text-base font-medium text-gray-800 mb-2">{item.title}</Text>
+                    <Text className="block text-xs text-gray-500">
+                      生效日期：{item.effective_date}
+                    </Text>
+                    {item.expire_date && (
+                      <Text className="block text-xs text-gray-500">
+                        有效期至：{item.expire_date}
+                      </Text>
+                    )}
+                  </View>
+                  <Button
+                    size="sm"
+                    className="bg-[#1E3A5F]"
+                    onClick={() => viewDetail(item)}
+                  >
+                    <Text className="text-white text-xs">查看详情</Text>
+                  </Button>
                 </View>
-              ))}
-            </View>
+              </CardContent>
+            </Card>
+          ))
+        )}
+
+        {/* 提示 */}
+        <Card className="mb-4">
+          <CardContent className="p-4">
+            <Text className="block text-xs text-gray-400">
+              免责条款由企业管理员发布，如有疑问请联系管理员。
+            </Text>
           </CardContent>
         </Card>
-
-        {/* 提交按钮 */}
-        <Button
-          className="w-full bg-[#1E3A5F] text-white"
-          onClick={handleSubmit}
-          disabled={submitting}
-        >
-          <Text className="text-white">{submitting ? '提交中...' : '提交申请'}</Text>
-        </Button>
       </View>
     </View>
   )

@@ -6,7 +6,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { 
   ArrowLeft, Users, FileText, ChartBarBig, Upload, Trash2, 
-  Shield, Search, Gift, Crown, CircleAlert, Database, MessageSquare, TrendingUp
+  Shield, Search, Gift, Crown, CircleAlert, Database, MessageSquare, TrendingUp, FileCheck
 } from 'lucide-react-taro'
 import { Network } from '@/network'
 
@@ -444,6 +444,34 @@ export default function AdminPage() {
                         <Shield size={24} color="#EA580C" />
                         <Text className="block text-2xl font-bold text-orange-600 mt-1">{stats.rectificationCount}</Text>
                         <Text className="block text-slate-500 text-sm">整改记录</Text>
+                      </View>
+                    </View>
+                  </CardContent>
+                </Card>
+
+                {/* 快捷入口 */}
+                <Card className="shadow-lg border-0 bg-white">
+                  <CardContent className="p-5">
+                    <View className="flex flex-row items-center gap-2 mb-4">
+                      <FileText size={20} color="#64748B" />
+                      <Text className="block text-slate-800 font-bold text-lg">快捷管理</Text>
+                    </View>
+                    <View className="flex flex-col gap-3">
+                      <View 
+                        className="flex flex-row items-center bg-blue-50 px-4 py-3 rounded-xl"
+                        onClick={() => Taro.navigateTo({ url: '/pages/admin-feedback/index' })}
+                      >
+                        <MessageSquare size={24} color="#3B82F6" />
+                        <Text className="ml-3 text-slate-800 font-medium">用户反馈管理</Text>
+                        <Text className="ml-auto text-xs text-slate-500">查看投诉建议</Text>
+                      </View>
+                      <View 
+                        className="flex flex-row items-center bg-emerald-50 px-4 py-3 rounded-xl"
+                        onClick={() => Taro.navigateTo({ url: '/pages/admin-exemption/index' })}
+                      >
+                        <FileCheck size={24} color="#10B981" />
+                        <Text className="ml-3 text-slate-800 font-medium">免责条款管理</Text>
+                        <Text className="ml-auto text-xs text-slate-500">发布免责声明</Text>
                       </View>
                     </View>
                   </CardContent>
