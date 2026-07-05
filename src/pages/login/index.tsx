@@ -3,7 +3,7 @@ import Taro from '@tarojs/taro'
 import { useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Shield, Smartphone } from 'lucide-react-taro'
+import { Shield, Smartphone, Crown } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 export default function Login() {
@@ -98,6 +98,33 @@ export default function Login() {
     }
   }
 
+  // 开发者管理员登录（测试用）
+  const handleDevAdminLogin = async () => {
+    setLoading(true)
+    try {
+      // 直接使用管理员账户
+      const adminUserId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'
+      
+      Taro.setStorageSync('userId', adminUserId)
+      Taro.setStorageSync('userInfo', {
+        nick_name: '超级管理员',
+        avatar_url: '',
+        is_admin: true
+      })
+      
+      Taro.showToast({ title: '管理员登录成功！', icon: 'success' })
+      
+      setTimeout(() => {
+        Taro.switchTab({ url: '/pages/index/index' })
+      }, 1000)
+    } catch (err) {
+      console.error('Dev admin login failed:', err)
+      Taro.showToast({ title: '登录失败', icon: 'none' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
   // 检测是否在小程序环境
   const isMiniApp = Taro.getEnv() === Taro.ENV_TYPE.WEAPP || Taro.getEnv() === Taro.ENV_TYPE.TT
 
@@ -121,10 +148,10 @@ export default function Login() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <View className="flex flex-col gap-6">
+            <View className="flex flex-col gap-4">
               {/* 提示说明 */}
-              <View className="flex flex-col items-center py-4">
-                <Text className="block text-gray-600 text-center">
+              <View className="flex flex-col items-center py-2">
+                <Text className="block text-gray-600 text-center text-sm">
                   使用微信一键登录{'\n'}
                   新用户自动获得500积分
                 </Text>
@@ -132,30 +159,47 @@ export default function Login() {
 
               {/* 微信登录按钮 */}
               <Button 
-                className="w-full bg-[#07C160] hover:bg-[#06AD56] text-white py-4 rounded-xl"
+                className="w-full bg-[#07C160] hover:bg-[#06AD56] text-white py-3 rounded-xl"
                 onClick={isMiniApp ? handleWechatLogin : handleMockLogin}
                 disabled={loading}
               >
                 <View className="flex flex-row items-center justify-center gap-2">
                   <Smartphone size={20} color="#ffffff" />
-                  <Text className="text-white text-lg font-medium">
+                  <Text className="text-white text-base font-medium">
                     {loading ? '登录中...' : '微信一键登录'}
                   </Text>
                 </View>
               </Button>
 
-              {/* H5 端提示 */}
+              {/* H5 端开发者登录 */}
               {!isMiniApp && (
-                <View className="flex flex-col items-center py-2">
+                <View className="flex flex-col gap-3">
+                  <View className="flex flex-row items-center">
+                    <View className="flex-1 h-[1px] bg-gray-200" />
+                    <Text className="block text-gray-400 text-xs px-3">开发者测试</Text>
+                    <View className="flex-1 h-[1px] bg-gray-200" />
+                  </View>
+                  
+                  <Button 
+                    className="w-full bg-[#1E3A5F] text-white py-2 rounded-lg"
+                    onClick={handleDevAdminLogin}
+                    disabled={loading}
+                  >
+                    <View className="flex flex-row items-center justify-center gap-2">
+                      <Crown size={16} color="#ffffff" />
+                      <Text className="text-white text-sm">管理员登录（测试）</Text>
+                    </View>
+                  </Button>
+                  
                   <Text className="block text-gray-400 text-xs text-center">
-                    当前为 H5 环境，点击按钮模拟登录{'\n'}
-                    请在微信小程序中体验完整功能
+                    点击上方按钮可直接使用管理员账户登录{'\n'}
+                    用于测试管理后台功能
                   </Text>
                 </View>
               )}
 
               {/* 安全提示 */}
-              <View className="flex flex-col items-center py-4 border-t border-gray-100">
+              <View className="flex flex-col items-center py-3 border-t border-gray-100">
                 <Text className="block text-gray-400 text-xs text-center">
                   登录即表示您同意遵守平台规则{'\n'}
                   每个微信号仅能获得一次新用户积分赠送
