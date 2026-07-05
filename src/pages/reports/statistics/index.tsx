@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
+import { Button } from '@/components/ui/button'
 import { TriangleAlert, Users, ChartBar } from 'lucide-react-taro'
 import { Network } from '@/network'
 
@@ -15,17 +16,18 @@ interface Statistics {
     completed: number
     byLevel: { high: number; medium: number; low: number }
     byType: Record<string, number>
+    monthlyTrend: { month: string; count: number }[]
   }
   trainings: {
     total: number
     participants: number
-    duration: number
   }
 }
 
 export default function StatisticsPage() {
   const [stats, setStats] = useState<Statistics | null>(null)
   const [loading, setLoading] = useState(true)
+  const [timeRange, setTimeRange] = useState('本月')  // 本周/本月/本季度/自定义
 
   const userId = Taro.getStorageSync('userId') || ''
 
@@ -35,15 +37,33 @@ export default function StatisticsPage() {
       return
     }
     loadStatistics()
-  }, [userId])
+  }, [userId, timeRange])
 
   const loadStatistics = async () => {
     setLoading(true)
     try {
+      // 计算时间范围
+      const now = new Date()
+      let startDate = ''
+      let endDate = now.toISOString().split('T')[0]
+      
+      if (timeRange === '本周') {
+        const start = new Date(now.getTime() - now.getDay() * 24 * 60 * 60 * 1000)
+        startDate = start.toISOString().split('T')[0]
+      } else if (timeRange === '本月') {
+        startDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
+      } else if (timeRange === '本季度') {
+        const quarter = Math.floor(now.getMonth() / 3)
+        startDate = new Date(now.getFullYear(), quarter * 3, 1).toISOString().split('T')[0]
+      } else {
+        // 自定义（默认本月）
+        startDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
+      }
+
       const res = await Network.request({
         url: '/api/reports/statistics',
         method: 'GET',
-        data: { user_id: userId }
+        data: { user_id: userId, start_date: startDate, end_date: endDate }
       })
       console.log('Statistics response:', res.data)
       setStats(res.data.data)
@@ -76,81 +96,83 @@ export default function StatisticsPage() {
 
   return (
     <View className="flex flex-col h-full bg-gray-50">
-      {/* 隐患统计 */}
-      <Card className="m-4">
+      {/* 时间筛选 */}
+      <View className="flex flex-row gap-2 p-4 bg-white">
+        {['本周', '本月', '本季度'].map(range => (
+          <Button 
+            key={range}
+            size="sm"
+            variant={timeRange === range ? 'default' : 'outline'}
+            onClick={() => setTimeRange(range)}
+          >
+            <Text>{range}</Text>
+          </Button>
+        ))}
+      </View>
+
+      {/* 核心数字卡片 */}
+      <View className="flex flex-row gap-3 mx-4 mt-4">
+        <Card className="flex-1">
+          <CardContent className="p-4 flex flex-col items-center">
+            <TriangleAlert size={24} color="#f59e0b" />
+            <Text className="block text-2xl font-bold mt-2">{stats.hazards.total}</Text>
+            <Text className="block text-xs text-gray-500">隐患总数</Text>
+          </CardContent>
+        </Card>
+        <Card className="flex-1">
+          <CardContent className="p-4 flex flex-col items-center">
+            <View className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
+              <Text className="text-green-600 text-sm">✓</Text>
+            </View>
+            <Text className="block text-2xl font-bold mt-2">{stats.hazards.completed}</Text>
+            <Text className="block text-xs text-gray-500">已整改</Text>
+          </CardContent>
+        </Card>
+        <Card className="flex-1">
+          <CardContent className="p-4 flex flex-col items-center">
+            <View className="w-6 h-6 rounded-full bg-red-100 flex items-center justify-center">
+              <Text className="text-red-600 text-sm">!</Text>
+            </View>
+            <Text className="block text-2xl font-bold mt-2">{stats.hazards.pending}</Text>
+            <Text className="block text-xs text-gray-500">未整改</Text>
+          </CardContent>
+        </Card>
+      </View>
+
+      {/* 培训数据 */}
+      <View className="flex flex-row gap-3 mx-4 mt-4">
+        <Card className="flex-1">
+          <CardContent className="p-4 flex flex-col items-center">
+            <Users size={24} color="#3b82f6" />
+            <Text className="block text-2xl font-bold mt-2">{stats.trainings.total}</Text>
+            <Text className="block text-xs text-gray-500">培训次数</Text>
+          </CardContent>
+        </Card>
+        <Card className="flex-1">
+          <CardContent className="p-4 flex flex-col items-center">
+            <Users size={24} color="#10b981" />
+            <Text className="block text-2xl font-bold mt-2">{stats.trainings.participants}</Text>
+            <Text className="block text-xs text-gray-500">参训人数</Text>
+          </CardContent>
+        </Card>
+      </View>
+
+      {/* 整改完成率 */}
+      <Card className="mx-4 mt-4">
         <CardHeader>
           <CardTitle>
-            <View className="flex flex-row items-center">
-              <TriangleAlert size={20} color="#1E3A5F" className="mr-2" />
-              <Text>隐患统计</Text>
-            </View>
+            <Text>整改完成率</Text>
           </CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          {/* 总数 */}
-          <View className="flex flex-row justify-between items-center">
-            <Text className="block text-gray-600">隐患总数</Text>
-            <Text className="block text-2xl font-bold text-[#1E3A5F]">{stats.hazards.total}</Text>
-          </View>
-
-          {/* 状态分布 */}
-          <View className="flex flex-col gap-2">
-            <Text className="block text-gray-700 text-sm font-medium">状态分布</Text>
-            <View className="flex flex-row gap-2">
-              <Badge variant="destructive"><Text>待处理 {stats.hazards.pending}</Text></Badge>
-              <Badge variant="default"><Text>整改中 {stats.hazards.rectifying}</Text></Badge>
-              <Badge variant="secondary"><Text>已完成 {stats.hazards.completed}</Text></Badge>
-            </View>
-          </View>
-
-          {/* 完成率 */}
-          <View className="flex flex-col gap-2">
-            <Text className="block text-gray-700 text-sm font-medium">整改完成率</Text>
-            <Progress value={completionRate} className="h-3" />
-            <Text className="block text-gray-500 text-xs">{completionRate}%</Text>
-          </View>
-
-          {/* 等级分布 */}
-          <View className="flex flex-col gap-2">
-            <Text className="block text-gray-700 text-sm font-medium">等级分布</Text>
-            <View className="flex flex-row gap-2">
-              <Badge variant="destructive"><Text>高风险 {stats.hazards.byLevel.high}</Text></Badge>
-              <Badge variant="default"><Text>中风险 {stats.hazards.byLevel.medium}</Text></Badge>
-              <Badge variant="outline"><Text>低风险 {stats.hazards.byLevel.low}</Text></Badge>
-            </View>
-          </View>
-        </CardContent>
-      </Card>
-
-      {/* 培训统计 */}
-      <Card className="mx-4 mb-4">
-        <CardHeader>
-          <CardTitle>
-            <View className="flex flex-row items-center">
-              <Users size={20} color="#1E3A5F" className="mr-2" />
-              <Text>培训统计</Text>
-            </View>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <View className="flex flex-row justify-between items-center">
-            <Text className="block text-gray-600">培训次数</Text>
-            <Text className="block text-xl font-bold text-[#1E3A5F]">{stats.trainings.total}</Text>
-          </View>
-          <View className="flex flex-row justify-between items-center">
-            <Text className="block text-gray-600">参与人数</Text>
-            <Text className="block text-xl font-bold text-[#1E3A5F]">{stats.trainings.participants}</Text>
-          </View>
-          <View className="flex flex-row justify-between items-center">
-            <Text className="block text-gray-600">培训时长（小时）</Text>
-            <Text className="block text-xl font-bold text-[#1E3A5F]">{stats.trainings.duration}</Text>
-          </View>
+        <CardContent className="flex flex-col gap-2">
+          <Progress value={completionRate} className="h-3" />
+          <Text className="block text-gray-500 text-xs">{completionRate}%</Text>
         </CardContent>
       </Card>
 
       {/* 隐患类型分布 */}
       {Object.keys(stats.hazards.byType).length > 0 && (
-        <Card className="mx-4 mb-4">
+        <Card className="mx-4 mt-4">
           <CardHeader>
             <CardTitle>
               <View className="flex flex-row items-center">
@@ -160,12 +182,20 @@ export default function StatisticsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
-            {Object.entries(stats.hazards.byType).map(([type, count]) => (
-              <View key={type} className="flex flex-row justify-between items-center">
-                <Text className="block text-gray-600">{type}</Text>
-                <Badge variant="outline"><Text>{count} 次</Text></Badge>
-              </View>
-            ))}
+            {Object.entries(stats.hazards.byType)
+              .sort((a, b) => b[1] - a[1])
+              .map(([type, count]) => {
+                const percent = stats.hazards.total > 0 ? Math.round((count / stats.hazards.total) * 100) : 0
+                return (
+                  <View key={type} className="flex flex-row justify-between items-center">
+                    <Text className="block text-gray-600">{type}</Text>
+                    <View className="flex flex-row items-center gap-2">
+                      <Text className="text-gray-400 text-xs">{percent}%</Text>
+                      <Badge variant="outline"><Text>{count}条</Text></Badge>
+                    </View>
+                  </View>
+                )
+              })}
           </CardContent>
         </Card>
       )}

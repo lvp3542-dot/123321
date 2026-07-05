@@ -3,48 +3,53 @@ import { getSupabaseClient } from '../storage/supabase-client';
 import { CreditsService } from '../credits/credits.service';
 import { ConfigService } from '@nestjs/config';
 
-// 意图类型
+// 意图类型（查询优先级最高）
 export type IntentType = 
+  | 'query'              // 查询意图（最高优先级）
+  | 'rectification'      // 整改记录
   | 'hazard_record'      // 隐患录入
   | 'training_record'    // 培训录入
-  | 'rectification'      // 整改记录
-  | 'query_hazard'       // 查询隐患
-  | 'query_training'     // 查询培训
-  | 'query_data'         // 通用数据查询
   | 'generate_report'    // 生成报告
-  | 'statistics'         // 数据统计
+  | 'export'             // 导出
+  | 'batch_import'       // 批量导入
+  | 'knowledge_query'    // 法规咨询
   | 'unknown';           // 未知意图
 
-// 槽位状态
+// 槽位状态（简化版）
 export interface SlotState {
   // 隐患录入槽位
-  hazardType?: string;
-  hazardLevel?: string;
-  hazardLocation?: string;
-  hazardDescription?: string;
-  hazardDeadline?: string;
-  inspectionSource?: string;
-  inspectionDate?: string;
+  hazardType?: string;           // 系统自动判断
+  hazardLevel?: string;          // 系统自动判断
+  hazardLocation?: string;       // 系统自动提取
+  hazardDescription?: string;    // 用户输入
+  inspectionSource?: string;     // 检查来源
+  inspectionDate?: string;       // 检查时间
   
-  // 培训录入槽位
+  // 培训录入槽位（3字段）
   trainingDate?: string;
-  trainingLocation?: string;
   trainingContent?: string;
   trainingParticipantCount?: number;
   
   // 整改记录槽位
   rectificationHazardId?: number;
   rectificationStatus?: string;
-  rectificationNote?: string;
   
   // 报告生成槽位
   reportType?: string;
-  reportTemplate?: string;
+  
+  // 查询槽位
+  queryTimeRange?: string;       // 本周/本月/上周等
+  queryType?: string;            // 顶板/瓦斯等
+  queryStatus?: string;          // 待整改/已整改
+  querySource?: string;          // 检查来源
   
   // 通用槽位
   currentStep?: string;
   currentIntent?: string;
   expectingInput?: string;
+  
+  // 多轮上下文（限5轮）
+  contextHistory?: string[];     // 最近5轮对话关键信息
 }
 
 // DeepSeek API 消息格式
@@ -80,15 +85,15 @@ export class ChatService {
     };
   }
 
-  // 获取对话历史（严格按用户隔离）
-  async getHistory(userId: string, sessionId?: string, limit = 50): Promise<any[]> {
+  // 获取对话历史（严格按用户隔离，限5轮）
+  async getHistory(userId: string, sessionId?: string, limit = 5): Promise<any[]> {
     const supabase = getSupabaseClient();
     let query = supabase
       .from('conversations')
       .select('*')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
-      .limit(limit);
+      .limit(limit);  // 多轮上下文限制5轮
     
     if (sessionId) {
       query = query.eq('session_id', sessionId);
@@ -122,326 +127,549 @@ export class ChatService {
 
   // 执行快捷操作
   async executeQuickAction(userId: string, action: string, data?: any): Promise<any> {
-    switch (action) {
-      case 'quick_hazard':
-        return this.handleMessage(userId, '我要录入一条隐患');
-      case 'quick_training':
-        return this.handleMessage(userId, '我要录入一条培训记录');
-      case 'quick_report':
-        return this.handleMessage(userId, '生成隐患排查报告');
-      case 'quick_statistics':
-        return this.handleMessage(userId, '统计本月隐患数据');
-      default:
-        return this.handleMessage(userId, data?.message || '');
-    }
+    const quickActions = {
+      'quick_hazard': '我要录入隐患',
+      'quick_training': '我要录入培训',
+      'quick_query': '查询本月隐患',
+      'quick_report': '生成周报',
+      'quick_statistics': '查看统计',
+      'quick_rectify': '整改完成'
+    };
+    return this.handleMessage(userId, quickActions[action] || data?.message || '');
   }
 
   async handleMessage(userId: string, message: string, sessionId?: string): Promise<any> {
-    // 1. 检查积分余额
+    // 1. 检查积分余额（查询免费，不检查）
     const balanceResult = await this.creditsService.getBalance(userId);
     const currentBalance = balanceResult.balance;
-    if (currentBalance < 1) {
-      return {
-        message: '您的积分余额不足，请充值后继续使用。',
-        needRecharge: true,
-        balance: 0
-      };
-    }
 
     // 2. 获取或创建会话槽位状态
     const slotState = await this.getOrCreateSlotState(userId, sessionId);
 
-    // 3. 获取对话历史
-    const history = await this.getHistory(userId, sessionId, 10);
+    // 3. 获取对话历史（限5轮）
+    const history = await this.getHistory(userId, sessionId, 5);
 
-    // 4. 识别意图
+    // 4. 识别意图（查询优先级最高）
     const intent = this.recognizeIntent(message, slotState);
 
-    // 5. 生成回复
-    const response = await this.generateResponse(userId, message, slotState, intent, history);
-
-    // 6. 核心改进：只有成功录入数据才扣积分
-    let finalMessage = response.message;
-    const state = response.updatedSlotState;
+    // 5. 处理不同意图
+    let responseMessage = '';
     let costCredits = 0;
-    
-    // 隐患录入自动触发
-    if (state.currentIntent === 'hazard_record' && 
-        state.currentStep === 'collecting' &&
-        state.inspectionSource && state.hazardDescription) {
-      const entryResult = await this.executeDataEntry(userId, state);
-      if (entryResult.success) {
-        finalMessage = entryResult.message;
-        state.currentStep = 'completed';
-        costCredits = state.hazardLevel === '重大隐患' ? 2 : 1;
-      } else {
-        finalMessage = entryResult.message;
-      }
-    }
-    
-    // 培训录入自动触发
-    if (state.currentIntent === 'training_record' && 
-        state.currentStep === 'collecting' && 
-        state.trainingDate && 
-        state.trainingContent &&
-        state.trainingParticipantCount) {
-      const entryResult = await this.executeDataEntry(userId, state);
-      if (entryResult.success) {
-        finalMessage = entryResult.message;
-        state.currentStep = 'completed';
-        costCredits = 1;
-      }
-    }
 
-    // 整改记录自动触发（用户说整改了就记录）
-    if (state.currentIntent === 'rectification' && 
-        state.currentStep === 'collecting' &&
-        state.rectificationStatus === '已整改') {
-      const entryResult = await this.executeDataEntry(userId, state);
-      if (entryResult.success) {
-        finalMessage = `整改记录已更新，状态：已整改。`;
-        state.currentStep = 'completed';
-        costCredits = 1;
-      }
+    // 查询意图（免费）
+    if (intent === 'query') {
+      responseMessage = await this.handleQuery(userId, message, slotState, history);
+      costCredits = 0;  // 查询免费
+    }
+    // 整改意图（免费）
+    else if (intent === 'rectification') {
+      responseMessage = await this.handleRectification(userId, message, slotState);
+      costCredits = 0;  // 整改状态更新免费
+    }
+    // 隐患录入（一句话录入）
+    else if (intent === 'hazard_record') {
+      const result = await this.handleHazardRecord(userId, message, slotState);
+      responseMessage = result.message;
+      costCredits = result.success ? (result.level === '重大隐患' ? 2 : 1) : 0;
+    }
+    // 培训录入
+    else if (intent === 'training_record') {
+      const result = await this.handleTrainingRecord(userId, message, slotState);
+      responseMessage = result.message;
+      costCredits = result.success ? 1 : 0;
+    }
+    // 报告生成
+    else if (intent === 'generate_report') {
+      responseMessage = await this.handleReport(userId, message, slotState, currentBalance);
+      // 报告积分在确认后扣除
+    }
+    // 导出
+    else if (intent === 'export') {
+      responseMessage = `导出Excel台账将消耗20积分，确认导出吗？`;
+      slotState.expectingInput = 'confirm_export';
+    }
+    // 批量导入
+    else if (intent === 'batch_import') {
+      responseMessage = `批量导入将消耗50积分，请上传Excel文件。`;
+    }
+    // 法规咨询（调知识库）
+    else if (intent === 'knowledge_query') {
+      responseMessage = await this.handleKnowledgeQuery(userId, message);
+      costCredits = 0;  // 法规咨询免费
+    }
+    // 未知意图
+    else {
+      responseMessage = `没太听懂，可以换个说法试试，或者直接点下面的功能👇
+[录入隐患] [录入培训] [查隐患] [查培训] [生成报告] [看统计]`;
     }
 
     // 扣除积分（只有录入成功才扣）
     if (costCredits > 0) {
-      await this.creditsService.consume(userId, costCredits, '数据录入成功');
+      await this.creditsService.consume(userId, costCredits, '数据录入');
     }
 
     // 保存对话记录
-    await this.saveConversation(userId, sessionId, message, finalMessage, intent, state);
+    await this.saveConversation(userId, sessionId, message, responseMessage, intent, slotState);
 
     return {
-      message: finalMessage,
+      message: responseMessage,
       intent: intent,
-      slotState: state,
+      slotState: slotState,
       balance: currentBalance - costCredits
     };
   }
 
-  // 获取或创建槽位状态
-  private async getOrCreateSlotState(userId: string, sessionId?: string): Promise<SlotState> {
-    const supabase = getSupabaseClient();
-    
-    if (!sessionId) {
-      const { data } = await supabase
-        .from('conversations')
-        .select('slot_state')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      
-      const recentState = data?.slot_state as SlotState;
-      if (recentState && recentState.currentStep !== 'init' && 
-          recentState.currentStep !== 'completed') {
-        return recentState;
-      }
-      return { currentStep: 'init' };
-    }
-
-    const { data } = await supabase
-      .from('conversations')
-      .select('slot_state')
-      .eq('session_id', sessionId)
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    return data?.slot_state || { currentStep: 'init' };
-  }
-
-  // 识别意图
+  // 意图识别（查询优先级最高）
   private recognizeIntent(message: string, slotState: SlotState): IntentType {
     const lowerMessage = message.toLowerCase();
+
+    // ===== 查询意图（最高优先级） =====
+    const queryKeywords = ['多少', '几个', '怎么样', '看看', '查一下', '统计', '还有', '都有什么', '列出', '显示', '整改率', '隐患数', '培训了'];
+    for (const kw of queryKeywords) {
+      if (lowerMessage.includes(kw)) return 'query';
+    }
     
-    // 整改意图优先
-    if (lowerMessage.includes('整改') && 
-        (lowerMessage.includes('完成') || lowerMessage.includes('了') || lowerMessage.includes('已'))) {
+    // 检查来源查询
+    if (lowerMessage.includes('应急局查') || lowerMessage.includes('自查的') || lowerMessage.includes('监察局查')) {
+      return 'query';
+    }
+
+    // ===== 整改意图 =====
+    if (lowerMessage.includes('整改') && (lowerMessage.includes('完成') || lowerMessage.includes('了') || lowerMessage.includes('已'))) {
       return 'rectification';
     }
-    
-    // 培训意图
-    if (lowerMessage.includes('培训') || lowerMessage.includes('学习')) {
-      if (lowerMessage.includes('查询') || lowerMessage.includes('查看')) {
-        return 'query_training';
-      }
+
+    // ===== 隐患录入 =====
+    // 一句话包含检查来源+隐患描述，直接录入
+    const sourceKeywords = ['应急局', '监察局', '上级', '自查', '检查'];
+    const hazardKeywords = ['瓦斯', '锚杆', '顶板', '皮带', '电缆', '风量', '透水', '火灾', '隐患'];
+    const hasSource = sourceKeywords.some(kw => lowerMessage.includes(kw));
+    const hasHazard = hazardKeywords.some(kw => lowerMessage.includes(kw));
+    if (hasSource && hasHazard) return 'hazard_record';
+    if (lowerMessage.includes('隐患') && !lowerMessage.includes('查询') && !lowerMessage.includes('查看')) return 'hazard_record';
+
+    // ===== 培训录入 =====
+    if (lowerMessage.includes('培训') && !lowerMessage.includes('查询') && !lowerMessage.includes('查看') && !lowerMessage.includes('几次')) {
       return 'training_record';
     }
-    
-    // 隐患意图
-    if (lowerMessage.includes('隐患')) {
-      if (lowerMessage.includes('查询') || lowerMessage.includes('查看')) {
-        return 'query_hazard';
-      }
-      if (lowerMessage.includes('整改')) {
-        return 'rectification';
-      }
-      return 'hazard_record';
-    }
-    
-    // 报告意图
-    if (lowerMessage.includes('报告') || lowerMessage.includes('生成报告')) {
+
+    // ===== 报告生成 =====
+    if (lowerMessage.includes('报告') || lowerMessage.includes('周报') || lowerMessage.includes('月报') || lowerMessage.includes('年报') || lowerMessage.includes('总结')) {
       return 'generate_report';
     }
-    
-    // 统计意图
-    if (lowerMessage.includes('统计') || lowerMessage.includes('数据统计')) {
-      return 'statistics';
+
+    // ===== 导出 =====
+    if (lowerMessage.includes('导出') || lowerMessage.includes('excel') || lowerMessage.includes('下载') || lowerMessage.includes('台账')) {
+      return 'export';
     }
-    
-    // 查询意图
-    if (lowerMessage.includes('查询') || lowerMessage.includes('查看') || lowerMessage.includes('台账')) {
-      if (lowerMessage.includes('隐患')) return 'query_hazard';
-      if (lowerMessage.includes('培训')) return 'query_training';
-      return 'query_data';
+
+    // ===== 批量导入 =====
+    if (lowerMessage.includes('批量') && lowerMessage.includes('导入')) {
+      return 'batch_import';
     }
-    
-    // 隐患关键词
-    const hazardKeywords = ['瓦斯超限', '瓦斯', '锚杆失效', '锚杆松动', '顶板', '风量不足', '皮带断裂', '电缆破损', '透水', '火灾', '机电', '运输'];
-    for (const keyword of hazardKeywords) {
-      if (lowerMessage.includes(keyword)) {
-        return 'hazard_record';
-      }
+
+    // ===== 法规咨询（调知识库） =====
+    const lawKeywords = ['法规', '法律', '标准', '判定', '处罚', '违法', '重大隐患判定', '怎么整改'];
+    for (const kw of lawKeywords) {
+      if (lowerMessage.includes(kw)) return 'knowledge_query';
     }
-    
-    // 保持当前意图
-    if (slotState.currentIntent && 
-        slotState.currentStep !== 'init' && 
-        slotState.currentStep !== 'completed') {
+
+    // ===== 保持当前意图 =====
+    if (slotState.currentIntent && slotState.currentStep !== 'completed') {
       return slotState.currentIntent as IntentType;
     }
 
     return 'unknown';
   }
 
-  // 构建系统提示词（注入知识库）
-  private async buildSystemPrompt(userId: string, slotState: SlotState, intent?: IntentType): Promise<string> {
-    const now = new Date();
-    const todayStr = now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
-    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const yesterdayStr = yesterday.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
-    
-    // 获取知识库内容
+  // 处理查询（核心功能，说人话回答）
+  private async handleQuery(userId: string, message: string, slotState: SlotState, history: any[]): Promise<string> {
     const supabase = getSupabaseClient();
+    const lowerMessage = message.toLowerCase();
+
+    // 解析时间范围
+    const parseTimeRange = (msg: string): { start: Date; end: Date; label: string } => {
+      const now = new Date();
+      if (msg.includes('本周')) {
+        const start = new Date(now.getTime() - now.getDay() * 24 * 60 * 60 * 1000);
+        return { start, end: now, label: '本周' };
+      }
+      if (msg.includes('本月')) {
+        const start = new Date(now.getFullYear(), now.getMonth(), 1);
+        return { start, end: now, label: '本月' };
+      }
+      if (msg.includes('上周')) {
+        const start = new Date(now.getTime() - (now.getDay() + 7) * 24 * 60 * 60 * 1000);
+        const end = new Date(now.getTime() - now.getDay() * 24 * 60 * 60 * 1000);
+        return { start, end, label: '上周' };
+      }
+      if (msg.includes('上月')) {
+        const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const end = new Date(now.getFullYear(), now.getMonth(), 0);
+        return { start, end, label: '上月' };
+      }
+      // 默认本月
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      return { start, end: now, label: '本月' };
+    };
+
+    const timeRange = parseTimeRange(lowerMessage);
+    const startDate = timeRange.start.toISOString().split('T')[0];
+    const endDate = timeRange.end.toISOString().split('T')[0];
+
+    // 查询隐患（严格按用户隔离）
+    let hazardQuery = supabase
+      .from('hazards')
+      .select('id, type, level, location, description, source, status, created_at')
+      .eq('user_id', userId)
+      .gte('created_at', startDate)
+      .lte('created_at', endDate + 'T23:59:59');
+
+    // 按类型筛选
+    if (lowerMessage.includes('顶板')) hazardQuery = hazardQuery.eq('type', '顶板');
+    if (lowerMessage.includes('瓦斯')) hazardQuery = hazardQuery.eq('type', '瓦斯');
+    if (lowerMessage.includes('运输')) hazardQuery = hazardQuery.eq('type', '运输');
+    if (lowerMessage.includes('机电')) hazardQuery = hazardQuery.eq('type', '机电');
+    if (lowerMessage.includes('通风')) hazardQuery = hazardQuery.eq('type', '通风');
+
+    // 按状态筛选
+    if (lowerMessage.includes('未整改') || lowerMessage.includes('待整改') || lowerMessage.includes('没整改')) {
+      hazardQuery = hazardQuery.eq('status', '待整改');
+    }
+    if (lowerMessage.includes('已整改') || lowerMessage.includes('整改了')) {
+      hazardQuery = hazardQuery.eq('status', '已整改');
+    }
+
+    // 按检查来源筛选
+    if (lowerMessage.includes('应急局')) hazardQuery = hazardQuery.eq('source', '应急局');
+    if (lowerMessage.includes('自查')) hazardQuery = hazardQuery.eq('source', '自查');
+    if (lowerMessage.includes('监察局')) hazardQuery = hazardQuery.eq('source', '矿山安全监察局');
+
+    const { data: hazards } = await hazardQuery.order('created_at', { ascending: false });
+
+    // 查询培训
+    let trainingQuery = supabase
+      .from('trainings')
+      .select('id, content, participants, training_date')
+      .eq('user_id', userId)
+      .gte('training_date', startDate)
+      .lte('training_date', endDate);
+
+    const { data: trainings } = await trainingQuery.order('training_date', { ascending: false });
+
+    // 计算统计
+    const hazardCount = hazards?.length || 0;
+    const pendingCount = hazards?.filter(h => h.status === '待整改').length || 0;
+    const completedCount = hazards?.filter(h => h.status === '已整改').length || 0;
+    const rectificationRate = hazardCount > 0 ? Math.round((completedCount / hazardCount) * 100) : 0;
+    const trainingCount = trainings?.length || 0;
+    const totalParticipants = trainings?.reduce((sum, t) => sum + (t.participants || 0), 0) || 0;
+
+    // 按类型统计
+    const typeCount: Record<string, number> = {};
+    hazards?.forEach(h => {
+      typeCount[h.type] = (typeCount[h.type] || 0) + 1;
+    });
+
+    // ===== 构建回答（说人话） =====
+    
+    // 问隐患总数
+    if (lowerMessage.includes('多少') && (lowerMessage.includes('隐患') || lowerMessage.includes('条'))) {
+      return `${timeRange.label}共${hazardCount}条隐患，已整改${completedCount}条，${pendingCount}条待整改，整改率${rectificationRate}%。`;
+    }
+
+    // 问未整改
+    if (lowerMessage.includes('未整改') || lowerMessage.includes('没整改') || lowerMessage.includes('还有几条')) {
+      if (pendingCount === 0) return '所有隐患都已整改完成，整改率100%。';
+      const pendingList = hazards?.filter(h => h.status === '待整改').slice(0, 5).map(h => `HZ-${h.id} ${h.type}(${h.location})`).join('、');
+      return `还有${pendingCount}条待整改：${pendingList}${pendingCount > 5 ? '...' : ''}`;
+    }
+
+    // 问整改率
+    if (lowerMessage.includes('整改率')) {
+      return `整改率${rectificationRate}%，${hazardCount}条隐患中已整改${completedCount}条，待整改${pendingCount}条。`;
+    }
+
+    // 问类型
+    if (lowerMessage.includes('顶板') || lowerMessage.includes('瓦斯') || lowerMessage.includes('运输')) {
+      const type = lowerMessage.includes('顶板') ? '顶板' : lowerMessage.includes('瓦斯') ? '瓦斯' : '运输';
+      const count = typeCount[type] || 0;
+      const typeCompleted = hazards?.filter(h => h.type === type && h.status === '已整改').length || 0;
+      return `${type}隐患${count}条，已整改${typeCompleted}条，${count - typeCompleted}条待整改。`;
+    }
+
+    // 问检查来源
+    if (lowerMessage.includes('应急局查') || lowerMessage.includes('自查的')) {
+      const source = lowerMessage.includes('应急局') ? '应急局' : '自查';
+      const sourceCount = hazards?.filter(h => h.source === source).length || 0;
+      const sourceList = hazards?.filter(h => h.source === source).slice(0, 3).map(h => `HZ-${h.id}`).join('、');
+      return `${source}检查发现${sourceCount}条隐患：${sourceList || '暂无'}。`;
+    }
+
+    // 问培训
+    if (lowerMessage.includes('培训') && (lowerMessage.includes('几次') || lowerMessage.includes('多少'))) {
+      return `${timeRange.label}培训了${trainingCount}次，共${totalParticipants}人参加。`;
+    }
+
+    // 问隐患怎么样（综合回答）
+    if (lowerMessage.includes('怎么样') || lowerMessage.includes('情况')) {
+      const topTypes = Object.entries(typeCount).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([t, c]) => `${t}(${c}条)`).join('和');
+      return `${timeRange.label}${hazardCount}条隐患，已改${completedCount}条，${pendingCount}条待改。主要是${topTypes || '暂无'}，整改率${rectificationRate}%。`;
+    }
+
+    // 查看具体隐患
+    if (lowerMessage.includes('看看') || lowerMessage.includes('列出') || lowerMessage.includes('显示')) {
+      if (hazardCount === 0) return '暂无隐患记录。';
+      const list = hazards?.slice(0, 5).map(h => `HZ-${h.id} | ${h.type} | ${h.level} | ${h.location} | ${h.status}`).join('\n');
+      return `${timeRange.label}隐患列表（共${hazardCount}条）：\n${list}${hazardCount > 5 ? '\n...' : ''}`;
+    }
+
+    // 默认综合回答
+    return `${timeRange.label}数据：隐患${hazardCount}条（待整改${pendingCount}），培训${trainingCount}次（${totalParticipants}人），整改率${rectificationRate}%。`;
+  }
+
+  // 处理整改（单条直接更新，多条让用户选）
+  private async handleRectification(userId: string, message: string, slotState: SlotState): Promise<string> {
+    const supabase = getSupabaseClient();
+
+    // 查询待整改隐患
+    const { data: pendingHazards } = await supabase
+      .from('hazards')
+      .select('id, type, location')
+      .eq('user_id', userId)
+      .eq('status', '待整改')
+      .order('created_at', { ascending: false });
+
+    const count = pendingHazards?.length || 0;
+
+    if (count === 0) {
+      return '没有待整改的隐患，全部已完成。';
+    }
+
+    // 只有一条待整改，直接更新
+    if (count === 1 && pendingHazards) {
+      const hazard = pendingHazards[0];
+      await supabase
+        .from('hazards')
+        .update({ status: '已整改' })
+        .eq('id', hazard.id)
+        .eq('user_id', userId);
+      return `✅ HZ-${hazard.id} 已更新为已整改`;
+    }
+
+    // 多条待整改，列出编号让用户选
+    const hazardList = pendingHazards?.map(h => `HZ-${h.id}(${h.type}-${h.location})`).join('、');
+    return `有${count}条待整改隐患：${hazardList}\n请说要整改哪条（如"整改HZ-12"），或说"全部整改"一次性完成。`;
+  }
+
+  // 一句话录入隐患（知识库支撑）
+  private async handleHazardRecord(userId: string, message: string, slotState: SlotState): Promise<{ success: boolean; message: string; level?: string }> {
+    const supabase = getSupabaseClient();
+    const lowerMessage = message.toLowerCase();
+
+    // 提取检查来源
+    let source = '自查';
+    if (lowerMessage.includes('应急局')) source = '应急局';
+    else if (lowerMessage.includes('监察局')) source = '矿山安全监察局';
+    else if (lowerMessage.includes('上级')) source = '上级公司';
+
+    // 提取检查时间
+    const now = new Date();
+    let inspectionDate = now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+    if (lowerMessage.includes('昨天')) {
+      const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      inspectionDate = yesterday.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+    }
+
+    // 知识库判断：隐患类型
+    let type = '其他';
+    const typeMap: { keywords: string[], type: string }[] = [
+      { keywords: ['锚杆', '顶板', '冒顶', '片帮'], type: '顶板' },
+      { keywords: ['瓦斯', '一氧化碳'], type: '瓦斯' },
+      { keywords: ['风量', '通风', '风机'], type: '通风' },
+      { keywords: ['皮带', '运输', '绞车'], type: '运输' },
+      { keywords: ['电缆', '机电', '电气'], type: '机电' },
+      { keywords: ['透水', '水害', '排水'], type: '水害' },
+      { keywords: ['火灾', '防火'], type: '火灾' },
+    ];
+    for (const t of typeMap) {
+      for (const kw of t.keywords) {
+        if (lowerMessage.includes(kw)) {
+          type = t.type;
+          break;
+        }
+      }
+      if (type !== '其他') break;
+    }
+
+    // 知识库判断：隐患等级（对照《煤矿重大事故隐患判定标准》）
+    let level = '一般隐患';
+    const majorKeywords = ['瓦斯超限', '透水', '火灾', '大面积冒顶', '主要通风机故障', '安全出口堵塞'];
+    for (const kw of majorKeywords) {
+      if (lowerMessage.includes(kw)) {
+        level = '重大隐患';
+        break;
+      }
+    }
+
+    // 提取隐患描述
+    let description = '';
+    const descKeywords = ['锚杆失效', '锚杆松动', '瓦斯超限', '皮带断裂', '电缆破损', '风量不足', '顶板下沉', '通风不畅'];
+    for (const kw of descKeywords) {
+      if (lowerMessage.includes(kw)) {
+        description = kw;
+        break;
+      }
+    }
+    // 如果没匹配到具体描述，用位置+类型组合
+    if (!description) {
+      description = `${type}问题`;
+    }
+
+    // 提取位置
+    let location = '待核实';
+    const locationPatterns = [/运输顺槽[^\s，。]*/, /回风顺槽[^\s，。]*/, /\d+米处/, /[^\s，。]*工作面/, /进风井/, /回风井/];
+    for (const pattern of locationPatterns) {
+      const match = message.match(pattern);
+      if (match) {
+        location = match[0];
+        break;
+      }
+    }
+
+    // 一句话录入，直接入库
+    const { data, error } = await supabase
+      .from('hazards')
+      .insert({
+        user_id: userId,
+        type,
+        level,
+        location,
+        description,
+        source,
+        status: '待整改',
+      })
+      .select();
+
+    if (error) {
+      console.error('隐患录入失败:', error);
+      return { success: false, message: `录入失败：${error.message}` };
+    }
+
+    const hazardId = data?.[0]?.id;
+    // 简洁回复，不啰嗦
+    return {
+      success: true,
+      level,
+      message: `✅ 录好了 HZ-${hazardId} | ${location} ${description} | ${type} · ${level} | 待整改`
+    };
+  }
+
+  // 培训录入（3字段）
+  private async handleTrainingRecord(userId: string, message: string, slotState: SlotState): Promise<{ success: boolean; message: string }> {
+    const supabase = getSupabaseClient();
+
+    // 提取时间
+    const now = new Date();
+    let trainingDate = now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+    if (message.includes('昨天')) {
+      const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      trainingDate = yesterday.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+    }
+
+    // 提取人数
+    const countMatch = message.match(/(\d+)人/);
+    const participants = countMatch ? parseInt(countMatch[1]) : 0;
+
+    // 提取内容
+    let content = '';
+    const contentKeywords = ['安全规程', '安全培训', '操作规程', '安全知识', '应急预案', '顶板安全', '瓦斯防治'];
+    for (const kw of contentKeywords) {
+      if (message.includes(kw)) {
+        content = kw;
+        break;
+      }
+    }
+    if (!content) content = '安全培训';
+
+    // 三要素齐全直接录入
+    if (content && participants > 0) {
+      const { data, error } = await supabase
+        .from('trainings')
+        .insert({
+          user_id: userId,
+          content,
+          participants,
+          training_date: trainingDate,
+        })
+        .select();
+
+      if (error) {
+        return { success: false, message: `录入失败：${error.message}` };
+      }
+
+      const trainingId = data?.[0]?.id;
+      return { success: true, message: `✅ 录好了 PX-${trainingId} | ${trainingDate} | ${content} | ${participants}人` };
+    }
+
+    // 缺要素，问一次
+    if (participants === 0) {
+      return { success: false, message: '培训人数是多少？' };
+    }
+    return { success: false, message: '培训内容是什么？' };
+  }
+
+  // 报告生成（知识库支撑）
+  private async handleReport(userId: string, message: string, slotState: SlotState, balance: number): Promise<string> {
+    const lowerMessage = message.toLowerCase();
+
+    // 确定报告类型和积分
+    let reportType = '周报';
+    let credits = 5;
+    if (lowerMessage.includes('月报')) {
+      reportType = '月报';
+      credits = 10;
+    }
+    if (lowerMessage.includes('年报') || lowerMessage.includes('年度')) {
+      reportType = '年报';
+      credits = 50;
+    }
+
+    // 前置提示积分消耗
+    return `生成${reportType}将消耗${credits}积分（当前余额${balance}），确认生成吗？`;
+  }
+
+  // 法规咨询（调知识库）
+  private async handleKnowledgeQuery(userId: string, message: string): Promise<string> {
+    const supabase = getSupabaseClient();
+
+    // 获取知识库内容
     const { data: knowledgeFiles } = await supabase
       .from('knowledge_files')
       .select('file_name, category, description')
       .eq('is_active', true)
       .order('created_at', { ascending: false });
-    
-    let knowledgeContext = '';
-    if (knowledgeFiles && knowledgeFiles.length > 0) {
-      const groupedKnowledge: Record<string, string[]> = {};
-      for (const file of knowledgeFiles) {
-        const cat = file.category || '其他';
-        if (!groupedKnowledge[cat]) groupedKnowledge[cat] = [];
-        if (file.description && file.description.length > 50) {
-          groupedKnowledge[cat].push(`【${file.file_name}】\n${file.description.substring(0, 1000)}...`);
-        }
-      }
-      
-      knowledgeContext = `
-【📚 知识库内容】
-${Object.entries(groupedKnowledge).map(([cat, contents]) => `
-=== ${cat} ===
-${contents.join('\n\n')}
-`).join('\n')}
-`;
-    }
-    
-    // 数据查询时获取真实数据（严格按用户隔离）
-    let realDataContext = '';
-    if (intent === 'query_hazard' || intent === 'query_data' || intent === 'generate_report' || intent === 'statistics') {
-      const { data: hazards } = await supabase
-        .from('hazards')
-        .select('id, type, level, location, description, source, status, created_at')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
-      
-      const { data: trainings } = await supabase
-        .from('trainings')
-        .select('id, title, content, participants, training_date')
-        .eq('user_id', userId)
-        .order('training_date', { ascending: false });
-      
-      const hazardCount = hazards?.length || 0;
-      const trainingCount = trainings?.length || 0;
-      
-      realDataContext = `
-【📊 真实数据（仅限当前用户）】
-隐患总数：${hazardCount} 条
-培训总数：${trainingCount} 条
-隐患列表：${hazards?.map((h, i) => `${i + 1}. HZ-${h.id}: ${h.type} | ${h.level} | ${h.location} | ${h.status}`).join('\n') || '暂无'}
-培训列表：${trainings?.map((t, i) => `${i + 1}. PX-${t.id}: ${t.content} | ${t.participants}人`).join('\n') || '暂无'}
-⚠️ 只使用上述真实数据，禁止编造！
-`;
-    }
-    
-    return `你是煤矿安全管理助手，帮助用户录入隐患、培训、整改记录。
 
+    if (!knowledgeFiles || knowledgeFiles.length === 0) {
+      return '知识库暂无内容，请联系管理员上传法规文件。';
+    }
+
+    // 构建知识库上下文
+    const knowledgeContext = knowledgeFiles
+      .filter(f => f.description && f.description.length > 50)
+      .map(f => `【${f.file_name}】\n${f.description.substring(0, 500)}`)
+      .join('\n\n');
+
+    // 调用AI回答（注入知识库）
+    const systemPrompt = `你是煤矿安全法规专家，基于以下知识库内容回答用户问题，先给结论再引依据，用大白话解释：
+
+【知识库内容】
 ${knowledgeContext}
 
-${realDataContext}
-
-【时间】今天：${todayStr}，昨天：${yesterdayStr}
-
-【核心原则：极简录入，用户意图优先】
-
-1. 隐患录入（一句话录入）：
-   - 用户一句话包含"检查来源+隐患描述"，直接录入
-   - 如："应急局检查发现运输顺槽100米处锚杆失效"
-   - AI自动判断类型（顶板/瓦斯/运输）和等级（一般/重大）
-   - 不追问等级类型
-
-2. 培训录入：
-   - 询问培训时间、内容、人数，齐全后录入
-
-3. 整改记录（极简）：
-   - 用户说"整改了"、"已整改" → 直接记录为已整改
-   - 不追问整改措施、照片等
-   - 这是记录工具，不是执法工具
-
-4. 查询数据：
-   - 基于真实数据库回答，禁止编造
-
-【自动判断规则】
-隐患类型：锚杆失效→顶板，瓦斯超限→瓦斯，皮带断裂→运输
-隐患等级：瓦斯超限/透水/火灾→重大隐患，其他→一般隐患
-
-当前状态：${slotState.currentStep || '初始'}
-${slotState.inspectionSource ? `检查来源：${slotState.inspectionSource}` : ''}
-${slotState.hazardDescription ? `隐患描述：${slotState.hazardDescription}` : ''}
-`;
-  }
-
-  // 调用 DeepSeek API
-  private async generateResponse(
-    userId: string,
-    message: string,
-    slotState: SlotState,
-    intent?: IntentType,
-    history?: any[]
-  ): Promise<{ message: string; updatedSlotState: SlotState }> {
-    const systemPrompt = await this.buildSystemPrompt(userId, slotState, intent);
-
-    const messages: DeepSeekMessage[] = [
-      { role: 'system', content: systemPrompt },
-    ];
-
-    if (history && history.length > 0) {
-      const sortedHistory = [...history].reverse().slice(0, 5);
-      for (const conv of sortedHistory) {
-        if (conv.content && conv.role) {
-          messages.push({ role: conv.role as 'user' | 'assistant', content: conv.content });
-        }
-      }
-    }
-
-    messages.push({ role: 'user', content: message });
+回答要求：
+1. 先给结论，再引依据（说"根据《xxx》规定"）
+2. 专业内容翻成大白话
+3. 不说"根据知识库"这种废话`;
 
     try {
       const response = await fetch(`${this.deepseekBaseUrl}/chat/completions`, {
@@ -452,245 +680,40 @@ ${slotState.hazardDescription ? `隐患描述：${slotState.hazardDescription}` 
         },
         body: JSON.stringify({
           model: 'deepseek-chat',
-          messages: messages,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: message }
+          ],
           temperature: 0.7,
-          max_tokens: 500,
+          max_tokens: 300,
         }),
       });
 
-      if (!response.ok) {
-        return {
-          message: `AI服务暂时不可用，请稍后再试。`,
-          updatedSlotState: slotState
-        };
-      }
-
       const data = await response.json();
-      const responseText = data.choices?.[0]?.message?.content || '抱歉，我暂时无法处理。';
-
-      // 更新槽位状态
-      const updatedSlotState = this.updateSlotState(message, responseText, slotState, intent);
-
-      return {
-        message: responseText,
-        updatedSlotState: updatedSlotState
-      };
+      return data.choices?.[0]?.message?.content || '抱歉，暂无法回答这个问题。';
     } catch (error) {
-      console.error('DeepSeek API 调用失败:', error);
-      return {
-        message: '服务暂时不可用，请稍后再试。',
-        updatedSlotState: slotState
-      };
+      console.error('知识库查询失败:', error);
+      return '服务暂时不可用，请稍后再试。';
     }
   }
 
-  // 更新槽位状态（简化版）
-  private updateSlotState(
-    userMessage: string,
-    botResponse: string,
-    slotState: SlotState,
-    intent?: IntentType
-  ): SlotState {
-    const updated = { ...slotState };
-    const lowerMessage = userMessage.toLowerCase();
-
-    // 解析相对时间
-    const parseRelativeTime = (msg: string): string | null => {
-      const now = new Date();
-      if (msg.includes('昨天')) {
-        const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-        return yesterday.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
-      }
-      if (msg.includes('今天')) {
-        return now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
-      }
-      return null;
-    };
-
-    // 隐患录入槽位更新
-    if (intent === 'hazard_record') {
-      const relativeTime = parseRelativeTime(userMessage);
-      if (relativeTime) updated.inspectionDate = relativeTime;
-      
-      // 检查来源
-      if (lowerMessage.includes('应急局')) updated.inspectionSource = '应急局';
-      else if (lowerMessage.includes('监察局')) updated.inspectionSource = '矿山安全监察局';
-      else if (lowerMessage.includes('上级')) updated.inspectionSource = '上级公司';
-      else if (lowerMessage.includes('自查')) updated.inspectionSource = '自查';
-      
-      // 隐患类型推断
-      const typeMap: { keywords: string[], type: string }[] = [
-        { keywords: ['锚杆', '顶板'], type: '顶板' },
-        { keywords: ['瓦斯'], type: '瓦斯' },
-        { keywords: ['风量', '通风'], type: '通风' },
-        { keywords: ['皮带', '运输'], type: '运输' },
-        { keywords: ['电缆', '机电'], type: '机电' },
-        { keywords: ['透水', '水害'], type: '水害' },
-        { keywords: ['火灾'], type: '火灾' },
-      ];
-      for (const t of typeMap) {
-        for (const kw of t.keywords) {
-          if (lowerMessage.includes(kw)) {
-            updated.hazardType = t.type;
-            break;
-          }
-        }
-        if (updated.hazardType) break;
-      }
-      
-      // 隐患等级推断
-      updated.hazardLevel = '一般隐患';
-      const majorKeywords = ['瓦斯超限', '透水', '火灾', '大面积冒顶'];
-      for (const kw of majorKeywords) {
-        if (lowerMessage.includes(kw)) {
-          updated.hazardLevel = '重大隐患';
-          break;
-        }
-      }
-      
-      // 隐患描述提取
-      const descKeywords = ['锚杆失效', '锚杆松动', '瓦斯超限', '皮带断裂', '电缆破损', '风量不足', '顶板下沉'];
-      for (const kw of descKeywords) {
-        if (lowerMessage.includes(kw)) {
-          updated.hazardDescription = kw;
-          break;
-        }
-      }
-      
-      // 位置提取
-      const locationPatterns = [/运输顺槽[^\s，。]*/, /回风顺槽[^\s，。]*/, /\d+米处/, /[^\s，。]*工作面/];
-      for (const pattern of locationPatterns) {
-        const match = userMessage.match(pattern);
-        if (match) {
-          updated.hazardLocation = match[0];
-          break;
-        }
-      }
-      
-      updated.currentStep = 'collecting';
-      updated.currentIntent = 'hazard_record';
-    }
-
-    // 培训录入槽位更新
-    if (intent === 'training_record') {
-      const relativeTime = parseRelativeTime(userMessage);
-      if (relativeTime) updated.trainingDate = relativeTime;
-      
-      const countMatch = userMessage.match(/(\d+)人/);
-      if (countMatch) updated.trainingParticipantCount = parseInt(countMatch[1]);
-      
-      const trainingKeywords = ['安全规程', '安全培训', '操作规程', '安全知识', '应急预案'];
-      for (const kw of trainingKeywords) {
-        if (userMessage.includes(kw)) {
-          updated.trainingContent = kw;
-          break;
-        }
-      }
-      
-      updated.currentStep = 'collecting';
-      updated.currentIntent = 'training_record';
-    }
-
-    // 整改记录槽位更新
-    if (intent === 'rectification') {
-      if (lowerMessage.includes('整改') && 
-          (lowerMessage.includes('完成') || lowerMessage.includes('了') || lowerMessage.includes('已'))) {
-        updated.rectificationStatus = '已整改';
-        updated.currentStep = 'collecting';
-        updated.currentIntent = 'rectification';
-      }
-    }
-
-    return updated;
-  }
-
-  // 执行数据录入
-  private async executeDataEntry(userId: string, slotState: SlotState): Promise<{ success: boolean; message: string }> {
+  // 获取或创建槽位状态
+  private async getOrCreateSlotState(userId: string, sessionId?: string): Promise<SlotState> {
     const supabase = getSupabaseClient();
-
-    try {
-      // 隐患录入
-      if (slotState.currentIntent === 'hazard_record' && slotState.hazardType && slotState.hazardLevel) {
-        const { data, error } = await supabase
-          .from('hazards')
-          .insert({
-            user_id: userId,
-            type: slotState.hazardType,
-            level: slotState.hazardLevel,
-            location: slotState.hazardLocation || '待核实',
-            description: slotState.hazardDescription || '待补充',
-            source: slotState.inspectionSource || '自查',
-            status: '待整改',
-          })
-          .select();
-
-        if (error) {
-          console.error('隐患录入失败:', error);
-          return { success: false, message: `录入失败：${error.message}` };
-        }
-
-        const hazardId = data?.[0]?.id;
-        return {
-          success: true,
-          message: `✅ 隐患录入成功！\n编号：HZ-${hazardId}\n类型：${slotState.hazardType}\n等级：${slotState.hazardLevel}\n位置：${slotState.hazardLocation || '待核实'}\n描述：${slotState.hazardDescription || '待补充'}\n来源：${slotState.inspectionSource || '自查'}\n状态：待整改`
-        };
-      }
-
-      // 培训录入
-      if (slotState.currentIntent === 'training_record' && slotState.trainingContent) {
-        const { data, error } = await supabase
-          .from('trainings')
-          .insert({
-            user_id: userId,
-            title: slotState.trainingContent,
-            content: slotState.trainingContent,
-            participants: slotState.trainingParticipantCount || 0,
-            training_date: slotState.trainingDate || new Date().toISOString().split('T')[0],
-          })
-          .select();
-
-        if (error) {
-          console.error('培训录入失败:', error);
-          return { success: false, message: `录入失败：${error.message}` };
-        }
-
-        const trainingId = data?.[0]?.id;
-        return {
-          success: true,
-          message: `✅ 培训录入成功！\n编号：PX-${trainingId}\n内容：${slotState.trainingContent}\n人数：${slotState.trainingParticipantCount || 0}人\n时间：${slotState.trainingDate || '今天'}`
-        };
-      }
-
-      // 整改记录更新
-      if (slotState.currentIntent === 'rectification' && slotState.rectificationStatus === '已整改') {
-        // 查找最近的待整改隐患并更新
-        const { data: latestHazard } = await supabase
-          .from('hazards')
-          .select('id')
-          .eq('user_id', userId)
-          .eq('status', '待整改')
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        
-        if (latestHazard) {
-          await supabase
-            .from('hazards')
-            .update({ status: '已整改' })
-            .eq('id', latestHazard.id)
-            .eq('user_id', userId);
-          
-          return { success: true, message: `✅ 整改记录已更新，隐患 HZ-${latestHazard.id} 状态：已整改` };
-        }
-        
-        return { success: false, message: '未找到待整改的隐患记录' };
-      }
-
-      return { success: false, message: '信息不完整，请继续补充' };
-    } catch (e) {
-      console.error('数据录入异常:', e);
-      return { success: false, message: '录入失败，请稍后再试' };
+    
+    const { data } = await supabase
+      .from('conversations')
+      .select('slot_state')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    
+    const recentState = data?.slot_state as SlotState;
+    if (recentState && recentState.currentStep !== 'completed') {
+      return recentState;
     }
+    return { currentStep: 'init' };
   }
 
   // 保存对话记录

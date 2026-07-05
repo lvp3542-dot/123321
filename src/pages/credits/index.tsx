@@ -4,16 +4,17 @@ import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Gift, ArrowLeft } from 'lucide-react-taro'
+import { Gift, ArrowLeft, Clock } from 'lucide-react-taro'
 import { Network } from '@/network'
 
-// 积分套餐
+// 积分套餐（最终版）
 interface CreditPackage {
   id: string
   name: string
   price: number
   credits: number
   description: string
+  bonus: string  // 赠送内容
   isActive: boolean
 }
 
@@ -26,9 +27,40 @@ interface CreditLog {
   createdAt: string
 }
 
+// 固定套餐配置（充值档位）
+const DEFAULT_PACKAGES: CreditPackage[] = [
+  {
+    id: 'trial',
+    name: '尝鲜档',
+    price: 990,  // 9.9元
+    credits: 1000,
+    description: '9.9元 = 1000积分',
+    bonus: '',
+    isActive: true
+  },
+  {
+    id: 'value',
+    name: '划算档',
+    price: 2990,  // 29.9元
+    credits: 4000,
+    description: '29.9元 = 4000积分（买3送1）',
+    bonus: '推荐',
+    isActive: true
+  },
+  {
+    id: 'enterprise',
+    name: '企业档',
+    price: 9900,  // 99元
+    credits: 15000,
+    description: '99元 = 15000积分 + 年度报告1次',
+    bonus: '年度报告',
+    isActive: true
+  }
+]
+
 export default function CreditsPage() {
   const [balance, setBalance] = useState(0)
-  const [packages, setPackages] = useState<CreditPackage[]>([])
+  const packages: CreditPackage[] = DEFAULT_PACKAGES  // 固定套餐，不从后端获取
   const [logs, setLogs] = useState<CreditLog[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -48,20 +80,7 @@ export default function CreditsPage() {
         setBalance(balanceRes.data.data.balance)
       }
 
-      // 获取充值套餐
-      const packagesRes = await Network.request({
-        url: '/api/credits/packages',
-        method: 'GET'
-      })
-      console.log('充值套餐响应:', packagesRes.data)
-      // 后端直接返回数组，不是包裹格式
-      if (packagesRes.data && Array.isArray(packagesRes.data)) {
-        setPackages(packagesRes.data)
-      } else if (packagesRes.data?.data && Array.isArray(packagesRes.data.data)) {
-        setPackages(packagesRes.data.data)
-      }
-
-      // 获取积分日志
+      // 获取积分日志（明细）
       const logsRes = await Network.request({
         url: '/api/credits/logs',
         method: 'GET'
@@ -71,21 +90,16 @@ export default function CreditsPage() {
       }
     } catch (error) {
       console.error('获取积分数据失败:', error)
-      // 使用默认数据
-      setBalance(500)
-      setPackages([
-        { id: '1', name: '基础包', price: 990, credits: 1000, description: '日常使用，9.9元=1000积分', isActive: true },
-        { id: '2', name: '优惠包', price: 4990, credits: 6000, description: '相当于送1000积分', isActive: true },
-        { id: '3', name: '大户包', price: 9990, credits: 15000, description: '适合批量导入用户', isActive: true }
-      ])
+      setBalance(20)  // 新用户赠送20积分
     }
     setLoading(false)
   }
 
   const handlePurchase = async (pkg: CreditPackage) => {
+    const bonusText = pkg.bonus ? `（赠送${pkg.bonus}）` : ''
     Taro.showModal({
       title: '确认购买',
-      content: `购买${pkg.name}，支付¥${pkg.price / 100}，获得${pkg.credits}积分`,
+      content: `购买${pkg.name}，支付¥${pkg.price / 100}，获得${pkg.credits}积分${bonusText}`,
       success: async (res) => {
         if (res.confirm) {
           try {
@@ -132,7 +146,7 @@ export default function CreditsPage() {
   }
 
   const formatPrice = (price: number) => {
-    return `¥${(price / 100).toFixed(2)}`
+    return `¥${(price / 100).toFixed(0)}`
   }
 
   const formatDate = (dateStr: string) => {
@@ -142,12 +156,14 @@ export default function CreditsPage() {
 
   const getLogTypeText = (type: string) => {
     const typeMap: Record<string, string> = {
-      'gift': '赠送',
-      'purchase': '充值',
-      'consume_chat': '对话消耗',
-      'consume_report': '报告生成',
-      'consume_voice': '语音识别',
-      'consume_batch': '批量录入'
+      'gift': '新用户赠送',
+      'recharge': '充值',
+      'hazard_record': '隐患录入',
+      'training_record': '培训录入',
+      'generate_report': '报告生成',
+      'export_excel': '导出Excel',
+      'batch_import': '批量导入',
+      'refund': '撤销退费'
     }
     return typeMap[type] || type
   }
@@ -156,7 +172,7 @@ export default function CreditsPage() {
     <View className="flex flex-col bg-[#F5F5F5]" style={{ minHeight: '100vh', paddingBottom: '60px' }}>
       {/* 顶部导航 */}
       <View className="bg-[#1E3A5F] px-4 py-4 flex items-center">
-        <View className="mr-3" onClick={() => Taro.navigateBack()}>
+        <View className="mr-3" onClick={() => Taro.switchTab({ url: '/pages/index/index' })}>
           <ArrowLeft size={24} color="#fff" />
         </View>
         <Text className="text-white text-lg font-bold">积分管理</Text>
@@ -178,15 +194,14 @@ export default function CreditsPage() {
                 <Text className="block text-3xl font-bold text-[#1E3A5F]">{balance}</Text>
               </View>
             </View>
-            <View className="mt-4 text-center">
-              <Text className="text-xs text-gray-400">
-                新用户赠送500积分 | 1积分≈1次对话
-              </Text>
+            <View className="mt-4 flex flex-row items-center justify-center">
+              <Clock size={14} color="#9ca3af" className="mr-1" />
+              <Text className="text-xs text-gray-400">积分有效期1年</Text>
             </View>
           </CardContent>
         </Card>
 
-        {/* 充值套餐 */}
+        {/* 充值套餐（最终版） */}
         <View className="mb-4">
           <Text className="block text-base font-semibold text-gray-800 mb-3">充值套餐</Text>
           {packages.map(pkg => (
@@ -196,8 +211,8 @@ export default function CreditsPage() {
                   <View>
                     <View className="flex items-center">
                       <Text className="text-lg font-bold text-[#1E3A5F]">{pkg.name}</Text>
-                      {pkg.name === '优惠包' && (
-                        <Badge className="ml-2 bg-[#22C55E] text-white">推荐</Badge>
+                      {pkg.bonus && (
+                        <Badge className="ml-2 bg-[#22C55E] text-white">{pkg.bonus}</Badge>
                       )}
                     </View>
                     <Text className="block text-sm text-gray-500 mt-1">{pkg.description}</Text>
@@ -220,7 +235,7 @@ export default function CreditsPage() {
 
         {/* 积分消耗明细 */}
         <View className="mb-4">
-          <Text className="block text-base font-semibold text-gray-800 mb-3">消耗明细</Text>
+          <Text className="block text-base font-semibold text-gray-800 mb-3">积分明细</Text>
           {logs.length > 0 ? (
             logs.map(log => (
               <View key={log.id} className="flex items-center justify-between py-2 border-b border-gray-100">
@@ -247,11 +262,15 @@ export default function CreditsPage() {
           </CardHeader>
           <CardContent className="p-4">
             <View className="space-y-2">
-              <Text className="block text-sm text-gray-600">• 每次对话消耗 1积分</Text>
-              <Text className="block text-sm text-gray-600">• 每次语音识别消耗 2积分</Text>
-              <Text className="block text-sm text-gray-600">• 每份报告生成消耗 10积分</Text>
-              <Text className="block text-sm text-gray-600">• 批量录入每条消耗 1积分</Text>
-              <Text className="block text-sm text-gray-600">• 新用户赠送 500积分</Text>
+              <Text className="block text-sm text-gray-600">• 基础查询、整改更新：免费</Text>
+              <Text className="block text-sm text-gray-600">• 隐患/培训录入：1积分/条</Text>
+              <Text className="block text-sm text-gray-600">• 导出Excel台账：20积分/次</Text>
+              <Text className="block text-sm text-gray-600">• 批量导入数据：50积分/次</Text>
+              <Text className="block text-sm text-gray-600">• 周报生成：5积分/次</Text>
+              <Text className="block text-sm text-gray-600">• 月报生成：10积分/次</Text>
+              <Text className="block text-sm text-gray-600">• 年报生成：50积分/次</Text>
+              <Text className="block text-sm text-gray-600">• 新用户赠送：20积分</Text>
+              <Text className="block text-sm text-gray-600">• 积分有效期：1年</Text>
             </View>
           </CardContent>
         </Card>
