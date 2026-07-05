@@ -23,7 +23,7 @@ interface Hazard {
 export default function HazardsList() {
   const [hazards, setHazards] = useState<Hazard[]>([])
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState('pending')
+  const [activeTab, setActiveTab] = useState('未整改')
 
   useEffect(() => {
     fetchHazards()
@@ -58,7 +58,9 @@ export default function HazardsList() {
 
   const getLevelColor = (level: string) => {
     switch (level) {
+      case '重大隐患':
       case 'high': return 'bg-red-100 text-red-600'
+      case '一般隐患':
       case 'medium': return 'bg-orange-100 text-orange-600'
       case 'low': return 'bg-yellow-100 text-yellow-600'
       default: return 'bg-gray-100 text-gray-600'
@@ -67,8 +69,10 @@ export default function HazardsList() {
 
   const getLevelText = (level: string) => {
     switch (level) {
-      case 'high': return '高风险'
-      case 'medium': return '中风险'
+      case '重大隐患':
+      case 'high': return '重大隐患'
+      case '一般隐患':
+      case 'medium': return '一般隐患'
       case 'low': return '低风险'
       default: return level
     }
@@ -76,12 +80,15 @@ export default function HazardsList() {
 
   const getStatusBadge = (status: string) => {
     switch (status) {
+      case '未整改':
       case 'pending':
-        return <Badge variant="destructive"><Text>待处理</Text></Badge>
+        return <Badge variant="destructive"><Text>未整改</Text></Badge>
+      case '整改中':
       case 'rectifying':
         return <Badge variant="default"><Text>整改中</Text></Badge>
+      case '已整改':
       case 'completed':
-        return <Badge variant="secondary"><Text>已完成</Text></Badge>
+        return <Badge variant="secondary"><Text>已整改</Text></Badge>
       case 'verified':
         return <Badge variant="outline"><Text>已验证</Text></Badge>
       default:
@@ -106,14 +113,14 @@ export default function HazardsList() {
       <View className="bg-white px-4 py-2">
         <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val)}>
           <TabsList className="w-full">
-            <TabsTrigger value="pending" className="flex-1">
-              <Text>待处理</Text>
+            <TabsTrigger value="未整改" className="flex-1">
+              <Text>未整改</Text>
             </TabsTrigger>
-            <TabsTrigger value="rectifying" className="flex-1">
+            <TabsTrigger value="整改中" className="flex-1">
               <Text>整改中</Text>
             </TabsTrigger>
-            <TabsTrigger value="completed" className="flex-1">
-              <Text>已完成</Text>
+            <TabsTrigger value="已整改" className="flex-1">
+              <Text>已整改</Text>
             </TabsTrigger>
           </TabsList>
         </Tabs>
