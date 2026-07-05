@@ -82,17 +82,50 @@ export default function CreditsPage() {
     setLoading(false)
   }
 
-  const handlePurchase = (pkg: CreditPackage) => {
+  const handlePurchase = async (pkg: CreditPackage) => {
     Taro.showModal({
       title: '确认购买',
       content: `购买${pkg.name}，支付¥${pkg.price / 100}，获得${pkg.credits}积分`,
-      success: (res) => {
+      success: async (res) => {
         if (res.confirm) {
-          // TODO: 调用支付接口
-          Taro.showToast({
-            title: '支付功能开发中',
-            icon: 'none'
-          })
+          try {
+            Taro.showLoading({ title: '处理中...' })
+            
+            // 调用充值接口
+            const result = await Network.request({
+              url: '/api/credits/recharge',
+              method: 'POST',
+              data: { packageId: pkg.id }
+            })
+            
+            Taro.hideLoading()
+            
+            if (result.data?.success) {
+              // 更新余额
+              setBalance(result.data.balance)
+              
+              Taro.showToast({
+                title: `充值成功！获得${result.data.credits}积分`,
+                icon: 'success',
+                duration: 2000
+              })
+              
+              // 刷新日志
+              fetchCreditsData()
+            } else {
+              Taro.showToast({
+                title: result.data?.message || '充值失败',
+                icon: 'none'
+              })
+            }
+          } catch (error) {
+            Taro.hideLoading()
+            console.error('充值失败:', error)
+            Taro.showToast({
+              title: '充值失败，请稍后重试',
+              icon: 'none'
+            })
+          }
         }
       }
     })
