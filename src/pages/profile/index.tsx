@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { User, Building, Building2, Coins, Pencil, Save, Crown, Key } from 'lucide-react-taro'
+import { User, Building, Building2, Coins, Pencil, Save, Crown, Key, Phone } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 interface UserProfile {
@@ -15,6 +15,7 @@ interface UserProfile {
   enterprise_id: string
   mine_id: string
   is_admin: boolean
+  phone?: string
 }
 
 interface UserCredits {
@@ -28,13 +29,17 @@ export default function ProfilePage() {
   const [nickName, setNickName] = useState('')
   const [loading, setLoading] = useState(false)
   const [openid, setOpenid] = useState('')
+  const [userPhone, setUserPhone] = useState('')
 
   useEffect(() => {
     loadUserData()
-    // 从本地存储获取 openid
+    // 从本地存储获取 openid 和 phone
     const userInfo = Taro.getStorageSync('userInfo')
     if (userInfo?.openid) {
       setOpenid(userInfo.openid)
+    }
+    if (userInfo?.phone) {
+      setUserPhone(userInfo.phone)
     }
   }, [])
 
@@ -236,6 +241,17 @@ export default function ProfilePage() {
                 {openid || '未获取'}
               </Text>
             </View>
+
+            {/* 手机号 */}
+            {(userPhone || profile?.phone) && (
+              <View className="flex items-center gap-3 p-3 bg-green-50 rounded-lg">
+                <Phone size={20} color="#52c41a" />
+                <Text className="text-gray-500">手机号</Text>
+                <Text className="flex-1 text-right font-medium text-green-600">
+                  {userPhone || profile?.phone || '未绑定'}
+                </Text>
+              </View>
+            )}
           </View>
         </CardContent>
       </Card>

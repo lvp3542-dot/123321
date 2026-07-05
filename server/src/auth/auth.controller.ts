@@ -6,6 +6,19 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   /**
+   * 手机号登录（用于管理员或无微信环境）
+   * 用户输入手机号即可登录，管理员手机号自动获得管理员权限
+   */
+  @Post('phone-login')
+  @HttpCode(HttpStatus.OK)
+  async phoneLogin(
+    @Body() body: { phone: string }
+  ) {
+    const result = await this.authService.phoneLogin(body.phone);
+    return { code: 200, msg: '登录成功', data: result };
+  }
+
+  /**
    * 微信小程序登录
    * 前端调用 wx.login() 获取 code，然后发送到后端
    * 后端用 code 换取 openid，自动注册/登录

@@ -3,11 +3,83 @@ import Taro from '@tarojs/taro'
 import { useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Shield, Smartphone, Crown } from 'lucide-react-taro'
+import { Input } from '@/components/ui/input'
+import { Shield, Smartphone, Phone } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 export default function Login() {
   const [loading, setLoading] = useState(false)
+  const [phone, setPhone] = useState('')
+
+  // 通用登录成功处理
+  const handleLoginSuccess = (loginData: {
+    userId: string
+    isNewUser: boolean
+    nickName: string
+    avatarUrl?: string
+    isAdmin: boolean
+    openid?: string
+    phone?: string
+    credits: number
+  }) => {
+    // 存储用户信息
+    Taro.setStorageSync('userInfo', {
+      nickName: loginData.nickName,
+      avatarUrl: loginData.avatarUrl,
+      isAdmin: loginData.isAdmin,
+      openid: loginData.openid,
+      phone: loginData.phone,
+    })
+    Taro.setStorageSync('userId', loginData.userId)
+    
+    // 显示登录结果
+    if (loginData.isAdmin) {
+      Taro.showToast({ title: '管理员登录成功！', icon: 'success' })
+    } else if (loginData.isNewUser) {
+      Taro.showToast({ title: `新用户赠送500积分！`, icon: 'success', duration: 2000 })
+    } else {
+      Taro.showToast({ title: `登录成功，积分：${loginData.credits}`, icon: 'success' })
+    }
+    
+    // 跳转到主页
+    setTimeout(() => {
+      Taro.switchTab({ url: '/pages/index/index' })
+    }, 1500)
+  }
+
+  // 手机号登录
+  const handlePhoneLogin = async () => {
+    if (!phone.trim()) {
+      Taro.showToast({ title: '请输入手机号', icon: 'none' })
+      return
+    }
+    
+    if (!/^1[3-9]\d{9}$/.test(phone)) {
+      Taro.showToast({ title: '手机号格式不正确', icon: 'none' })
+      return
+    }
+    
+    setLoading(true)
+    try {
+      const res = await Network.request({
+        url: '/api/auth/phone-login',
+        method: 'POST',
+        data: { phone }
+      })
+      console.log('Phone login response:', res.data)
+      
+      if (res.data?.code === 200 && res.data?.data) {
+        handleLoginSuccess(res.data.data)
+      } else {
+        Taro.showToast({ title: res.data?.msg || '登录失败', icon: 'none' })
+      }
+    } catch (err) {
+      console.error('Phone login failed:', err)
+      Taro.showToast({ title: '登录失败，请重试', icon: 'none' })
+    } finally {
+      setLoading(false)
+    }
+  }
 
   // 微信一键登录
   const handleWechatLogin = async () => {
@@ -32,30 +104,7 @@ export default function Login() {
       console.log('Wechat login response:', res.data)
 
       if (res.data?.code === 200 && res.data?.data) {
-        const loginData = res.data.data
-        
-        // 3. 存储用户信息
-        Taro.setStorageSync('userInfo', {
-          nickName: loginData.nickName,
-          avatarUrl: loginData.avatarUrl,
-          isAdmin: loginData.isAdmin,
-          openid: loginData.openid,
-        })
-        Taro.setStorageSync('userId', loginData.userId)
-        
-        // 4. 显示登录结果
-        if (loginData.isAdmin) {
-          Taro.showToast({ title: '管理员登录成功！', icon: 'success' })
-        } else if (loginData.isNewUser) {
-          Taro.showToast({ title: `新用户赠送500积分！`, icon: 'success', duration: 2000 })
-        } else {
-          Taro.showToast({ title: `登录成功，积分：${loginData.credits}`, icon: 'success' })
-        }
-        
-        // 5. 跳转到主页
-        setTimeout(() => {
-          Taro.switchTab({ url: '/pages/index/index' })
-        }, 1500)
+        handleLoginSuccess(res.data.data)
       } else {
         Taro.showToast({ title: res.data?.msg || '登录失败', icon: 'none' })
       }
@@ -71,7 +120,6 @@ export default function Login() {
   const handleMockLogin = async () => {
     setLoading(true)
     try {
-      // 生成模拟 openid
       const mockOpenid = `mock_openid_${Date.now()}`
       
       const res = await Network.request({
@@ -82,60 +130,13 @@ export default function Login() {
       console.log('Mock login response:', res.data)
 
       if (res.data?.code === 200 && res.data?.data) {
-        const loginData = res.data.data
-        
-        Taro.setStorageSync('userInfo', {
-          nickName: loginData.nickName,
-          avatarUrl: loginData.avatarUrl,
-          isAdmin: loginData.isAdmin,
-          openid: loginData.openid,
-        })
-        Taro.setStorageSync('userId', loginData.userId)
-        
-        if (loginData.isAdmin) {
-          Taro.showToast({ title: '管理员登录成功！', icon: 'success' })
-        } else if (loginData.isNewUser) {
-          Taro.showToast({ title: `新用户赠送500积分！`, icon: 'success', duration: 2000 })
-        } else {
-          Taro.showToast({ title: `登录成功，积分：${loginData.credits}`, icon: 'success' })
-        }
-        
-        setTimeout(() => {
-          Taro.switchTab({ url: '/pages/index/index' })
-        }, 1500)
+        handleLoginSuccess(res.data.data)
       } else {
         Taro.showToast({ title: res.data?.msg || '登录失败', icon: 'none' })
       }
     } catch (err) {
       console.error('Mock login failed:', err)
       Taro.showToast({ title: '登录失败，请重试', icon: 'none' })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  // 开发者管理员登录（测试用）
-  const handleDevAdminLogin = async () => {
-    setLoading(true)
-    try {
-      // 直接使用管理员账户
-      const adminUserId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'
-      
-      Taro.setStorageSync('userId', adminUserId)
-      Taro.setStorageSync('userInfo', {
-        nick_name: '超级管理员',
-        avatar_url: '',
-        is_admin: true
-      })
-      
-      Taro.showToast({ title: '管理员登录成功！', icon: 'success' })
-      
-      setTimeout(() => {
-        Taro.switchTab({ url: '/pages/index/index' })
-      }, 1000)
-    } catch (err) {
-      console.error('Dev admin login failed:', err)
-      Taro.showToast({ title: '登录失败', icon: 'none' })
     } finally {
       setLoading(false)
     }
@@ -165,12 +166,48 @@ export default function Login() {
           </CardHeader>
           <CardContent>
             <View className="flex flex-col gap-4">
-              {/* 提示说明 */}
-              <View className="flex flex-col items-center py-2">
-                <Text className="block text-gray-600 text-center text-sm">
-                  使用微信一键登录{'\n'}
-                  新用户自动获得500积分
+              {/* 手机号登录 */}
+              <View className="flex flex-col gap-3">
+                <View className="flex flex-row items-center">
+                  <View className="flex-1 h-[1px] bg-gray-200" />
+                  <Text className="block text-gray-500 text-sm px-3">管理员/测试登录</Text>
+                  <View className="flex-1 h-[1px] bg-gray-200" />
+                </View>
+                
+                <View className="bg-gray-50 rounded-xl px-4 py-3">
+                  <Input
+                    type="number"
+                    placeholder="请输入手机号"
+                    value={phone}
+                    onInput={(e) => setPhone(e.detail.value)}
+                    maxlength={11}
+                  />
+                </View>
+                
+                <Button 
+                  className="w-full bg-[#1E3A5F] text-white py-3 rounded-xl"
+                  onClick={handlePhoneLogin}
+                  disabled={loading}
+                >
+                  <View className="flex flex-row items-center justify-center gap-2">
+                    <Phone size={20} color="#ffffff" />
+                    <Text className="text-white text-base font-medium">
+                      {loading ? '登录中...' : '手机号登录'}
+                    </Text>
+                  </View>
+                </Button>
+                
+                <Text className="block text-gray-400 text-xs text-center">
+                  管理员手机号：13689132888{'\n'}
+                  登录后自动获得管理员权限
                 </Text>
+              </View>
+
+              {/* 分割线 */}
+              <View className="flex flex-row items-center py-2">
+                <View className="flex-1 h-[1px] bg-gray-200" />
+                <Text className="block text-gray-400 text-xs px-3">普通用户</Text>
+                <View className="flex-1 h-[1px] bg-gray-200" />
               </View>
 
               {/* 微信登录按钮 */}
@@ -186,39 +223,15 @@ export default function Login() {
                   </Text>
                 </View>
               </Button>
-
-              {/* H5 端开发者登录 */}
-              {!isMiniApp && (
-                <View className="flex flex-col gap-3">
-                  <View className="flex flex-row items-center">
-                    <View className="flex-1 h-[1px] bg-gray-200" />
-                    <Text className="block text-gray-400 text-xs px-3">开发者测试</Text>
-                    <View className="flex-1 h-[1px] bg-gray-200" />
-                  </View>
-                  
-                  <Button 
-                    className="w-full bg-[#1E3A5F] text-white py-2 rounded-lg"
-                    onClick={handleDevAdminLogin}
-                    disabled={loading}
-                  >
-                    <View className="flex flex-row items-center justify-center gap-2">
-                      <Crown size={16} color="#ffffff" />
-                      <Text className="text-white text-sm">管理员登录（测试）</Text>
-                    </View>
-                  </Button>
-                  
-                  <Text className="block text-gray-400 text-xs text-center">
-                    点击上方按钮可直接使用管理员账户登录{'\n'}
-                    用于测试管理后台功能
-                  </Text>
-                </View>
-              )}
+              
+              <Text className="block text-gray-400 text-xs text-center">
+                新用户自动获得500积分
+              </Text>
 
               {/* 安全提示 */}
               <View className="flex flex-col items-center py-3 border-t border-gray-100">
                 <Text className="block text-gray-400 text-xs text-center">
-                  登录即表示您同意遵守平台规则{'\n'}
-                  每个微信号仅能获得一次新用户积分赠送
+                  登录即表示您同意遵守平台规则
                 </Text>
               </View>
             </View>

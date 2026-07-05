@@ -8,12 +8,104 @@ const WX_SECRET = process.env.WX_SECRET || '';
 // 管理员 openid 列表（逗号分隔，需要在环境变量中配置）
 const ADMIN_OPENIDS = (process.env.ADMIN_OPENIDS || '').split(',').filter(id => id.trim());
 
+// 管理员手机号列表（逗号分隔，需要在环境变量中配置）
+const ADMIN_PHONES = (process.env.ADMIN_PHONES || '13689132888').split(',').filter(phone => phone.trim());
+
 // 设备限制配置
 const MAX_ACCOUNTS_PER_DEVICE = 3; // 同一设备最多注册3个账号
 const DEVICE_COOLDOWN_HOURS = 24; // 24小时冷却期
 
 @Injectable()
 export class AuthService {
+  
+  /**
+   * 手机号登录（用于管理员或无微信环境）
+   * 1. 根据手机号查找或创建用户
+   * 2. 新用户赠送500积分
+   * 3. 检查是否是管理员手机号
+   */
+  async phoneLogin(phone: string) {
+    const client = getSupabaseClient();
+    
+    // 验证手机号格式
+    if (!/^1[3-9]\d{9}$/.test(phone)) {
+      throw new BadRequestException('手机号格式不正确');
+    }
+    
+    // 检查是否是管理员手机号
+    const isAdminUser = ADMIN_PHONES.includes(phone);
+    
+    // 根据 phone 查找用户
+    const { data: existingProfile, error: queryError } = await client
+      .from('profiles')
+      .select('*')
+      .eq('phone', phone)
+      .maybeSingle();
+    
+    if (queryError) {
+      console.error('Query profile error:', queryError);
+    }
+    
+    // 如果用户不存在，创建新用户
+    if (!existingProfile) {
+      const { data: newProfile, error: createError } = await client
+        .from('profiles')
+        .insert({
+          phone,
+          nick_name: `用户${phone.slice(-4)}`,
+          is_admin: isAdminUser,
+          openid: `phone_${phone}`, // 用 phone 生成唯一 openid
+        })
+        .select()
+        .single();
+      
+      if (createError) {
+        console.error('Create profile error:', createError);
+        throw new BadRequestException('创建用户失败: ' + createError.message);
+      }
+      
+      // 新用户赠送500积分
+      await this.giftNewUserCredits(newProfile.id, `phone_${phone}`);
+      
+      return {
+        userId: newProfile.id,
+        isNewUser: true,
+        nickName: newProfile.nick_name,
+        avatarUrl: newProfile.avatar_url,
+        isAdmin: isAdminUser,
+        openid: `phone_${phone}`,
+        phone: phone,
+        credits: 500,
+      };
+    }
+    
+    // 已存在用户，检查管理员身份
+    if (isAdminUser && !existingProfile.is_admin) {
+      await client
+        .from('profiles')
+        .update({ is_admin: true })
+        .eq('id', existingProfile.id);
+      console.log(`手机号 ${phone} 已更新为管理员`);
+    }
+    
+    // 获取积分余额
+    const { data: creditData } = await client
+      .from('user_credits')
+      .select('balance')
+      .eq('user_id', existingProfile.id)
+      .maybeSingle();
+    
+    return {
+      userId: existingProfile.id,
+      isNewUser: false,
+      nickName: existingProfile.nick_name,
+      avatarUrl: existingProfile.avatar_url,
+      isAdmin: isAdminUser || existingProfile.is_admin || false,
+      openid: existingProfile.openid || `phone_${phone}`,
+      phone: phone,
+      credits: creditData?.balance || 0,
+    };
+  }
   
   /**
    * 微信小程序登录
