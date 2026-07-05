@@ -1,12 +1,14 @@
-import { Controller, Get, Post, Delete, Param, Body, UseInterceptors, UploadedFile, Query } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Param, Body, UseInterceptors, UploadedFile, Query, Req } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { KnowledgeService } from './knowledge.service';
 import { AuthService } from '../auth/auth.service';
 import { S3Storage } from 'coze-coding-dev-sdk';
 import * as path from 'path';
+import * as iconv from 'iconv-lite';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const pdfParse = require('pdf-parse');
 import * as mammoth from 'mammoth';
+import type { Request } from 'express';
 
 // 初始化 S3Storage
 const storage = new S3Storage({
@@ -23,6 +25,27 @@ export class KnowledgeController {
     private knowledgeService: KnowledgeService,
     private authService: AuthService
   ) {}
+
+  // 正确解码文件名（处理 Multer 编码问题）
+  private decodeFileName(originalname: string, req: Request): string {
+    // Multer 可能将 UTF-8 文件名错误解码为 latin1
+    // 需要重新编码为正确格式
+    try {
+      // 尝试从 latin1 转回 buffer，再用 utf8 解码
+      const buffer = Buffer.from(originalname, 'latin1');
+      const decodedName = buffer.toString('utf8');
+      
+      // 检查是否包含乱码特征（如 å®å¨）
+      if (decodedName.includes('å') || decodedName.includes('Ã')) {
+        // 如果 latin1 转换失败，尝试直接用 utf8
+        return originalname;
+      }
+      
+      return decodedName;
+    } catch {
+      return originalname;
+    }
+  }
 
   // 解析文件内容
   private async parseFileContent(file: Express.Multer.File): Promise<string> {
@@ -97,13 +120,15 @@ export class KnowledgeController {
   @UseInterceptors(FileInterceptor('file'))
   async uploadFile(
     @UploadedFile() file: Express.Multer.File,
-    @Body() body: { userId: string; category: string; isAdminOnly: string }
+    @Body() body: { userId: string; category: string; isAdminOnly: string; filename?: string },
+    @Req() req: Request
   ) {
     console.log('上传文件请求:', { 
       userId: body.userId, 
       category: body.category, 
       isAdminOnly: body.isAdminOnly,
-      fileName: file?.originalname,
+      originalFileName: file?.originalname,
+      customFileName: body?.filename,
       fileSize: file?.size,
       fileBufferExists: !!file?.buffer
     });
@@ -125,6 +150,11 @@ export class KnowledgeController {
         }
       }
 
+      // 正确解码文件名（处理中文编码问题）
+      // 如果前端传了自定义文件名，优先使用；否则解码原始文件名
+      let fileName = body.filename || this.decodeFileName(file.originalname, req);
+      console.log('解码后文件名:', fileName);
+
       // 获取文件类型
       const ext = path.extname(file.originalname).toLowerCase();
       let fileType = 'txt';
@@ -144,17 +174,18 @@ export class KnowledgeController {
       }
 
       // 解析文件内容（提取文本）
-      console.log('开始解析文件内容:', file.originalname);
+      console.log('开始解析文件内容:', fileName);
       const fileContent = await this.parseFileContent(file);
       console.log('文件内容解析完成，长度:', fileContent.length);
       
       // 截取前 50000 字符（防止内容过长）
       const truncatedContent = fileContent.substring(0, 50000);
 
-      // 上传到 TOS 对象存储
+      // 上传到 TOS 对象存储（使用 ASCII 安全的文件名作为 key）
+      const safeKey = `knowledge/${category}/${Date.now()}_${Buffer.from(fileName).toString('base64').substring(0, 20)}${ext}`;
       const fileKey = await storage.uploadFile({
         fileContent: file.buffer,
-        fileName: `knowledge/${category}/${file.originalname}`,
+        fileName: safeKey,
         contentType: contentType,
       });
 
@@ -166,9 +197,9 @@ export class KnowledgeController {
         expireTime: 86400 
       });
 
-      // 保存文件元数据到数据库（存储 key 和解析后的内容）
+      // 保存文件元数据到数据库（存储正确解码的文件名）
       const result = await this.knowledgeService.uploadFile(
-        file.originalname,
+        fileName, // 使用正确解码的文件名
         fileType,
         fileKey, // 存储 key，后续访问时动态生成 URL
         file.size,
@@ -183,6 +214,7 @@ export class KnowledgeController {
         msg: '上传成功', 
         data: { 
           fileId: result.id, 
+          fileName: fileName, // 返回正确解码的文件名
           fileUrl: fileUrl,
           contentPreview: truncatedContent.substring(0, 200) // 返回前 200 字符预览
         } 
