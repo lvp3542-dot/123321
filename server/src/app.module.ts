@@ -14,11 +14,13 @@ import { FeedbackModule } from '@/feedback/feedback.module';
 import { ExemptionModule } from '@/exemption/exemption.module';
 import { SecurityModule } from '@/security/security.module';
 import { ProfilesModule } from '@/profiles/profiles.module';
+import { ImportModule } from '@/import/import.module';
 
 @Module({
   imports: [
     SecurityModule,
     ProfilesModule,
+    ImportModule,
     AuthModule,
     HazardsModule,
     TrainingsModule,
