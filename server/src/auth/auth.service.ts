@@ -79,6 +79,7 @@ export class AuthService {
         nickName: newProfile.nick_name,
         avatarUrl: newProfile.avatar_url,
         isAdmin: isAdminUser,
+        openid: openid, // 返回 openid，方便用户配置管理员
         credits: 500, // 新用户赠送积分
       };
     }
@@ -107,6 +108,7 @@ export class AuthService {
       nickName: existingProfile.nick_name,
       avatarUrl: existingProfile.avatar_url,
       isAdmin: isAdminUser || existingProfile.is_admin || false,
+      openid: openid, // 返回 openid，方便用户配置管理员
       credits: creditData?.balance || 0,
     };
   }

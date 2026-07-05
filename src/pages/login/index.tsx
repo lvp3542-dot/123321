@@ -32,16 +32,24 @@ export default function Login() {
       console.log('Wechat login response:', res.data)
 
       if (res.data?.code === 200 && res.data?.data) {
-        // 3. 存储用户信息
-        Taro.setStorageSync('userInfo', res.data.data.user)
-        Taro.setStorageSync('userId', res.data.data.userId)
+        const loginData = res.data.data
         
-        // 4. 显示积分信息
-        const credits = res.data.data.credits
-        if (credits.isNewUser) {
+        // 3. 存储用户信息
+        Taro.setStorageSync('userInfo', {
+          nickName: loginData.nickName,
+          avatarUrl: loginData.avatarUrl,
+          isAdmin: loginData.isAdmin,
+          openid: loginData.openid,
+        })
+        Taro.setStorageSync('userId', loginData.userId)
+        
+        // 4. 显示登录结果
+        if (loginData.isAdmin) {
+          Taro.showToast({ title: '管理员登录成功！', icon: 'success' })
+        } else if (loginData.isNewUser) {
           Taro.showToast({ title: `新用户赠送500积分！`, icon: 'success', duration: 2000 })
         } else {
-          Taro.showToast({ title: `登录成功，积分：${credits.balance}`, icon: 'success' })
+          Taro.showToast({ title: `登录成功，积分：${loginData.credits}`, icon: 'success' })
         }
         
         // 5. 跳转到主页
@@ -74,14 +82,22 @@ export default function Login() {
       console.log('Mock login response:', res.data)
 
       if (res.data?.code === 200 && res.data?.data) {
-        Taro.setStorageSync('userInfo', res.data.data.user)
-        Taro.setStorageSync('userId', res.data.data.userId)
+        const loginData = res.data.data
         
-        const credits = res.data.data.credits
-        if (credits.isNewUser) {
+        Taro.setStorageSync('userInfo', {
+          nickName: loginData.nickName,
+          avatarUrl: loginData.avatarUrl,
+          isAdmin: loginData.isAdmin,
+          openid: loginData.openid,
+        })
+        Taro.setStorageSync('userId', loginData.userId)
+        
+        if (loginData.isAdmin) {
+          Taro.showToast({ title: '管理员登录成功！', icon: 'success' })
+        } else if (loginData.isNewUser) {
           Taro.showToast({ title: `新用户赠送500积分！`, icon: 'success', duration: 2000 })
         } else {
-          Taro.showToast({ title: `登录成功，积分：${credits.balance}`, icon: 'success' })
+          Taro.showToast({ title: `登录成功，积分：${loginData.credits}`, icon: 'success' })
         }
         
         setTimeout(() => {

@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { User, Building, Building2, Coins, Pencil, Save, Crown } from 'lucide-react-taro'
+import { User, Building, Building2, Coins, Pencil, Save, Crown, Key } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 interface UserProfile {
@@ -27,9 +27,15 @@ export default function ProfilePage() {
   const [editing, setEditing] = useState(false)
   const [nickName, setNickName] = useState('')
   const [loading, setLoading] = useState(false)
+  const [openid, setOpenid] = useState('')
 
   useEffect(() => {
     loadUserData()
+    // 从本地存储获取 openid
+    const userInfo = Taro.getStorageSync('userInfo')
+    if (userInfo?.openid) {
+      setOpenid(userInfo.openid)
+    }
   }, [])
 
   const loadUserData = async () => {
@@ -221,9 +227,29 @@ export default function ProfilePage() {
                 {credits?.balance || 0}
               </Text>
             </View>
+
+            {/* 用户标识 (openid) */}
+            <View className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+              <Key size={20} color="#666" />
+              <Text className="text-gray-500">用户标识</Text>
+              <Text className="flex-1 text-right font-medium text-sm text-gray-600 truncate max-w-[200px]">
+                {openid || '未获取'}
+              </Text>
+            </View>
           </View>
         </CardContent>
       </Card>
+
+      {/* 管理员配置提示 */}
+      {!profile?.is_admin && openid && (
+        <View className="mx-4 mt-4 p-4 bg-yellow-50 rounded-lg border border-yellow-200">
+          <Text className="block text-sm font-medium text-yellow-700 mb-2">如何成为管理员？</Text>
+          <Text className="block text-xs text-yellow-600">
+            请将您的用户标识（openid）发送给系统管理员，配置完成后即可获得管理员权限。{'\n'}
+            您的用户标识：{openid}
+          </Text>
+        </View>
+      )}
 
       {/* 操作按钮 */}
       <View className="mx-4 mt-4 space-y-3">
