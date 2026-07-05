@@ -1,11 +1,35 @@
 import { View, Text } from '@tarojs/components'
 import Taro from '@tarojs/taro'
+import { useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, User, Bell, Shield, LogOut } from 'lucide-react-taro'
+import { ArrowLeft, User, Bell, Shield, LogOut, Crown } from 'lucide-react-taro'
+import { Network } from '@/network'
 
 export default function SettingsPage() {
   const userInfo = Taro.getStorageSync('userInfo')
+  const [isAdmin, setIsAdmin] = useState(false)
+
+  useEffect(() => {
+    checkAdminStatus()
+  }, [])
+
+  const checkAdminStatus = async () => {
+    const userId = Taro.getStorageSync('userId')
+    if (!userId) return
+    
+    try {
+      const res = await Network.request({
+        url: `/api/auth/check-admin?userId=${userId}`,
+        method: 'GET'
+      })
+      if (res.data?.data?.isAdmin) {
+        setIsAdmin(true)
+      }
+    } catch (error) {
+      console.error('检查管理员状态失败:', error)
+    }
+  }
 
   const handleLogout = () => {
     Taro.showModal({
@@ -14,6 +38,7 @@ export default function SettingsPage() {
       success: (res) => {
         if (res.confirm) {
           Taro.removeStorageSync('userInfo')
+          Taro.removeStorageSync('userId')
           Taro.redirectTo({ url: '/pages/login/index' })
         }
       }
@@ -30,6 +55,10 @@ export default function SettingsPage() {
 
   const goToSecuritySettings = () => {
     Taro.showToast({ title: '安全设置开发中', icon: 'none' })
+  }
+
+  const goToAdminPage = () => {
+    Taro.navigateTo({ url: '/pages/admin/index' })
   }
 
   return (
@@ -76,6 +105,21 @@ export default function SettingsPage() {
             </View>
           </CardContent>
         </Card>
+
+        {/* 管理后台入口（仅管理员可见） */}
+        {isAdmin && (
+          <Card className="mb-4">
+            <CardContent className="p-0">
+              <View className="flex items-center p-4 bg-yellow-50" onClick={goToAdminPage}>
+                <Crown size={20} color="#F59E0B" />
+                <Text className="ml-3 text-sm font-medium text-yellow-700">管理后台</Text>
+                <View className="ml-auto flex flex-row items-center gap-1">
+                  <Text className="text-xs text-yellow-600">管理员专用</Text>
+                </View>
+              </View>
+            </CardContent>
+          </Card>
+        )}
 
         {/* 退出登录 */}
         <Button 

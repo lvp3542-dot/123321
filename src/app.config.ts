@@ -6,6 +6,7 @@ export default defineAppConfig({
     'pages/batch-import/index',
     'pages/knowledge/index',
     'pages/settings/index',
+    'pages/admin/index',
     'pages/hazards/index',
     'pages/hazards/add/index',
     'pages/hazards/detail/index',

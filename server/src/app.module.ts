@@ -8,6 +8,8 @@ import { RectificationsModule } from '@/rectifications/rectifications.module';
 import { ReportsModule } from '@/reports/reports.module';
 import { CreditsModule } from '@/credits/credits.module';
 import { ChatModule } from '@/chat/chat.module';
+import { KnowledgeModule } from '@/knowledge/knowledge.module';
+import { AdminModule } from '@/admin/admin.module';
 
 @Module({
   imports: [
@@ -18,6 +20,8 @@ import { ChatModule } from '@/chat/chat.module';
     ReportsModule,
     CreditsModule,
     ChatModule,
+    KnowledgeModule,
+    AdminModule,
   ],
   controllers: [AppController],
   providers: [AppService],
