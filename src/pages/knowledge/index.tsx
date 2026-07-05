@@ -3,7 +3,7 @@ import Taro from '@tarojs/taro'
 import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, FileText, Upload, Trash2, FolderOpen, CircleCheck, CircleX } from 'lucide-react-taro'
+import { ArrowLeft, FileText, Upload, Trash2, FolderOpen, CircleCheck, CircleX, ChevronDown, ChevronRight } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 // 知识库分类
@@ -36,6 +36,7 @@ export default function KnowledgePage() {
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<UploadProgress[]>([])
+  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({})
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const currentCategory = useRef<string>('法律法规')
 
@@ -370,37 +371,51 @@ export default function KnowledgePage() {
               </CardContent>
             </Card>
 
-            {/* 各分类文件列表 */}
+            {/* 各分类文件列表 - 默认折叠 */}
             {groupedFiles.map(group => (
               <Card key={group.key} className="shadow-md">
                 <CardContent className="p-4">
-                  <View className="flex flex-row items-center gap-2 mb-3">
+                  <View 
+                    className="flex flex-row items-center gap-2"
+                    onClick={() => setExpandedCategories(prev => ({
+                      ...prev,
+                      [group.key]: !prev[group.key]
+                    }))}
+                  >
+                    {expandedCategories[group.key] ? (
+                      <ChevronDown size={20} color="#1E3A5F" />
+                    ) : (
+                      <ChevronRight size={20} color="#1E3A5F" />
+                    )}
                     <FolderOpen size={20} color="#1E3A5F" />
                     <Text className="block text-[#1E3A5F] font-semibold">{group.label}</Text>
                     <Text className="block text-xs text-gray-500">({group.files.length}个文件)</Text>
                   </View>
                   
-                  <View className="flex flex-col gap-2">
-                    {group.files.map(file => (
-                      <View key={file.id} className="flex flex-row items-center justify-between bg-gray-50 rounded-lg p-3">
-                        <View className="flex flex-row items-center gap-2 flex-1">
-                          <FileText size={18} color="#666" />
-                          <View className="flex flex-col flex-1">
-                            <Text className="block text-sm font-medium truncate">{file.filename}</Text>
-                            <Text className="block text-xs text-gray-500">{file.createdAt}</Text>
+                  {/* 只在展开时显示文件列表 */}
+                  {expandedCategories[group.key] && (
+                    <View className="flex flex-col gap-2 mt-3">
+                      {group.files.map(file => (
+                        <View key={file.id} className="flex flex-row items-center justify-between bg-gray-50 rounded-lg p-3">
+                          <View className="flex flex-row items-center gap-2 flex-1">
+                            <FileText size={18} color="#666" />
+                            <View className="flex flex-col flex-1">
+                              <Text className="block text-sm font-medium truncate">{file.filename}</Text>
+                              <Text className="block text-xs text-gray-500">{file.createdAt}</Text>
+                            </View>
+                          </View>
+                          <View onClick={() => handleDelete(file.id)} className="p-1">
+                            <Trash2 size={18} color="#EF4444" />
                           </View>
                         </View>
-                        <View onClick={() => handleDelete(file.id)} className="p-1">
-                          <Trash2 size={18} color="#EF4444" />
+                      ))}
+                      {group.files.length === 0 && (
+                        <View className="flex items-center justify-center py-4">
+                          <Text className="block text-gray-400 text-sm">暂无文件，点击上方上传按钮添加</Text>
                         </View>
-                      </View>
-                    ))}
-                    {group.files.length === 0 && (
-                      <View className="flex items-center justify-center py-4">
-                        <Text className="block text-gray-400 text-sm">暂无文件，点击上方上传按钮添加</Text>
-                      </View>
-                    )}
-                  </View>
+                      )}
+                    </View>
+                  )}
                 </CardContent>
               </Card>
             ))}
