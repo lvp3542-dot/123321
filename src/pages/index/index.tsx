@@ -195,7 +195,7 @@ export default function Index() {
   const BOTTOM_HEIGHT = '190px' // 底部固定区域高度 + TabBar（快捷操作+输入框约140px + TabBar 50px）
 
   return (
-    <View style={{ height: '100vh', backgroundColor: '#F5F5F5', position: 'relative' }}>
+    <View style={{ height: '100%', backgroundColor: '#F5F5F5', position: 'relative', display: 'flex', flexDirection: 'column' }}>
       {/* 顶部导航栏 - 固定 */}
       <View 
         style={{
@@ -230,7 +230,7 @@ export default function Index() {
           marginTop: '52px', // 顶部导航栏高度
           marginBottom: BOTTOM_HEIGHT, // 底部固定区域高度
           padding: '16px',
-          height: `calc(100vh - 52px - ${BOTTOM_HEIGHT})`
+          flex: 1
         }}
         scrollWithAnimation
       >
