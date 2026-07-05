@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { getSupabaseClient } from '../storage/supabase-client';
 import { CreditsService } from '../credits/credits.service';
-import { Config, LLMClient, Message } from 'coze-coding-dev-sdk';
+import { ConfigService } from '@nestjs/config';
 
 // 意图类型
 export type IntentType = 
@@ -23,427 +23,441 @@ export interface SlotState {
   hazardDescription?: string;
   hazardDeadline?: string;
   hazardBatchId?: number;
+  inspectionSource?: string; // 检查来源（应急局/矿山监察局/上级公司/自查）
+  inspectionDate?: string;   // 检查日期
+  hazardCount?: number;      // 隐患数量（批量录入时）
   
   // 培训录入槽位
-  trainingTitle?: string;
+  trainingDate?: string;
   trainingLocation?: string;
   trainingContent?: string;
-  trainingParticipants?: number;
-  trainingDate?: string;
+  trainingParticipantCount?: number;
   
   // 整改记录槽位
   rectificationHazardId?: number;
-  rectificationMeasure?: string;
+  rectificationMeasures?: string;
+  rectificationPhotos?: string[];
+  rectificationReason?: string; // 逾期原因
   
   // 报告生成槽位
-  reportType?: string;
-  reportDateRange?: string;
-  reportTemplate?: string;
+  reportType?: string; // 月度/季度/年度/专项
+  reportTemplate?: string; // 用户模板或默认模板
   
-  // 当前意图
-  currentIntent?: IntentType;
-  
-  // 批量录入模式
-  isBatchMode?: boolean;
-  batchCount?: number;
-  batchProgress?: number;
+  // 通用槽位
+  currentStep?: string; // 当前对话步骤
+  confirmData?: boolean; // 是否确认数据
+  expectingInput?: string; // 期望用户输入的类型
+}
+
+// DeepSeek API 消息格式
+interface DeepSeekMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
 }
 
 @Injectable()
 export class ChatService {
-  private supabase = getSupabaseClient();
-  private llmClient: LLMClient;
+  private deepseekApiKey: string;
+  private deepseekBaseUrl = 'https://api.deepseek.com/v1';
 
-  constructor(private readonly creditsService: CreditsService) {
-    const config = new Config();
-    this.llmClient = new LLMClient(config);
+  constructor(
+    private creditsService: CreditsService,
+    private configService: ConfigService
+  ) {
+    this.deepseekApiKey = this.configService.get<string>('DEEPSEEK_API_KEY') || '';
   }
 
-  // 处理消息
-  async processMessage(
-    userId: string,
-    message: string,
-    sessionId?: string,
-    context?: any
-  ) {
-    // 1. 获取或创建会话
-    const session = sessionId || this.generateSessionId();
-    
-    // 2. 获取对话上下文
-    const slotState = await this.getSlotState(userId, session);
-    
-    // 3. 消耗积分（每次对话消耗1积分）
-    const creditResult = await this.creditsService.consume(userId, 1, '对话交互', 'chat');
-    if (!creditResult.success) {
-      return {
-        success: false,
-        message: '积分余额不足，请充值后继续使用',
-        balance: creditResult.balance,
-      };
-    }
-
-    // 4. 调用 LLM 进行意图识别和回复生成
-    const response = await this.generateResponse(userId, message, slotState);
-
-    // 5. 保存对话记录
-    await this.saveConversation(userId, session, 'user', message, slotState);
-    await this.saveConversation(userId, session, 'assistant', response.message, response.updatedSlotState);
-
-    return {
-      success: true,
-      message: response.message,
-      sessionId: session,
-      context: response.updatedSlotState,
-      balance: creditResult.balance,
-    };
+  // 处理消息（主入口）
+  async processMessage(userId: string, message: string, sessionId?: string, context?: any): Promise<any> {
+    return this.handleMessage(userId, message, sessionId);
   }
 
   // 处理语音消息
-  async processVoiceMessage(userId: string, audioBase64: string, sessionId?: string) {
-    // 1. 消耗积分（语音识别消耗2积分）
-    const creditResult = await this.creditsService.consume(userId, 2, '语音识别', 'voice');
-    if (!creditResult.success) {
-      return {
-        success: false,
-        message: '积分余额不足，请充值后继续使用',
-        balance: creditResult.balance,
-      };
-    }
-
-    // 2. 调用 ASR 进行语音识别
-    const transcribedText = await this.transcribeAudio(audioBase64);
-
-    // 3. 处理识别后的文本消息
-    const response = await this.processMessage(userId, transcribedText, sessionId);
-
+  async processVoiceMessage(userId: string, audioBase64: string, sessionId?: string): Promise<any> {
+    // TODO: 需要集成 ASR 服务将语音转为文字
+    const message = '语音识别暂未接入，请使用文字输入';
     return {
-      ...response,
-      transcribedText,
+      message,
+      needRecharge: false,
+      balance: await this.creditsService.getBalance(userId).then(r => r.balance)
     };
   }
 
   // 获取对话历史
-  async getHistory(userId: string, sessionId: string, limit: number = 50) {
-    const { data, error } = await this.supabase
+  async getHistory(userId: string, sessionId?: string, limit = 50): Promise<any[]> {
+    const supabase = getSupabaseClient();
+    let query = supabase
       .from('conversations')
       .select('*')
       .eq('user_id', userId)
-      .eq('session_id', sessionId)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(limit);
-
-    if (error) throw error;
-    return data;
-  }
-
-  // 清除对话历史
-  async clearHistory(userId: string, sessionId: string) {
-    const { error } = await this.supabase
-      .from('conversations')
-      .delete()
-      .eq('user_id', userId)
-      .eq('session_id', sessionId);
-
-    if (error) throw error;
-    return { success: true };
-  }
-
-  // 执行快捷操作
-  async executeQuickAction(userId: string, action: string, data?: any) {
-    const sessionId = this.generateSessionId();
     
-    switch (action) {
-      case 'hazard_record':
-        return this.startHazardRecord(userId, sessionId);
-      case 'training_record':
-        return this.startTrainingRecord(userId, sessionId);
-      case 'query_hazard':
-        return this.queryHazards(userId, data);
-      case 'query_training':
-        return this.queryTrainings(userId, data);
-      case 'generate_report':
-        return this.startReportGeneration(userId, sessionId, data);
-      case 'statistics':
-        return this.getStatistics(userId);
-      default:
-        return { success: false, message: '未知操作类型' };
+    if (sessionId) {
+      query = query.eq('session_id', sessionId);
+    }
+    
+    const { data, error } = await query;
+    if (error) throw error;
+    return data || [];
+  }
+
+  async handleMessage(userId: string, message: string, sessionId?: string): Promise<any> {
+    // 1. 检查积分余额
+    const balanceResult = await this.creditsService.getBalance(userId);
+    const currentBalance = balanceResult.balance;
+    if (currentBalance < 1) {
+      return {
+        message: '您的积分余额不足，请充值后继续使用。',
+        needRecharge: true,
+        balance: 0
+      };
+    }
+
+    // 2. 获取或创建会话槽位状态
+    const slotState = await this.getOrCreateSlotState(userId, sessionId);
+
+    // 3. 识别意图
+    const intent = this.recognizeIntent(message, slotState);
+
+    // 4. 生成回复
+    const response = await this.generateResponse(userId, message, slotState, intent);
+
+    // 5. 扣除积分（每次对话消耗1积分）
+    await this.creditsService.consume(userId, 1, '对话交互');
+
+    // 6. 保存对话记录
+    await this.saveConversation(userId, sessionId, message, response.message, intent, response.updatedSlotState);
+
+    // 7. 返回结果
+    return {
+      message: response.message,
+      intent: intent,
+      slotState: response.updatedSlotState,
+      balance: currentBalance - 1
+    };
+  }
+
+  // 获取或创建槽位状态
+  private async getOrCreateSlotState(userId: string, sessionId?: string): Promise<SlotState> {
+    if (!sessionId) {
+      return { currentStep: 'init' };
+    }
+
+    const supabase = getSupabaseClient();
+    const { data } = await supabase
+      .from('conversations')
+      .select('slot_state')
+      .eq('session_id', sessionId)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .single();
+
+    return data?.slot_state || { currentStep: 'init' };
+  }
+
+  // 识别意图
+  private recognizeIntent(message: string, slotState: SlotState): IntentType {
+    const lowerMessage = message.toLowerCase();
+    
+    // 根据当前步骤判断
+    if (slotState.currentStep === 'confirm') {
+      if (lowerMessage.includes('确认') || lowerMessage.includes('是的') || lowerMessage.includes('对')) {
+        return slotState.expectingInput as IntentType;
+      }
+      if (lowerMessage.includes('修改') || lowerMessage.includes('不对')) {
+        return 'unknown';
+      }
+    }
+
+    // 隐患录入关键词
+    if (lowerMessage.includes('隐患') || lowerMessage.includes('检查') || lowerMessage.includes('问题')) {
+      if (lowerMessage.includes('查询') || lowerMessage.includes('查看') || lowerMessage.includes('搜索')) {
+        return 'query_hazard';
+      }
+      if (lowerMessage.includes('整改')) {
+        return 'rectification';
+      }
+      return 'hazard_record';
+    }
+
+    // 培训录入关键词
+    if (lowerMessage.includes('培训') || lowerMessage.includes('学习')) {
+      if (lowerMessage.includes('查询') || lowerMessage.includes('查看')) {
+        return 'query_training';
+      }
+      return 'training_record';
+    }
+
+    // 报告生成关键词
+    if (lowerMessage.includes('报告') || lowerMessage.includes('汇总') || lowerMessage.includes('统计')) {
+      if (lowerMessage.includes('统计')) {
+        return 'statistics';
+      }
+      return 'generate_report';
+    }
+
+    return 'unknown';
+  }
+
+  // 构建系统提示词
+  private buildSystemPrompt(slotState: SlotState, intent?: IntentType): string {
+    return `你是煤矿安全管理助手，负责帮助用户录入隐患、培训、整改记录，生成安全报告，查询数据。
+
+当前对话状态：
+- 当前步骤：${slotState.currentStep || '初始'}
+- 期望输入：${slotState.expectingInput || '无'}
+
+你的职责：
+1. 隐患录入：引导用户录入隐患信息（类型、等级、位置、描述、整改期限）
+2. 培训录入：引导用户录入培训信息（时间、地点、内容、人数）
+3. 整改记录：引导用户记录整改进度和措施
+4. 数据查询：帮助用户查询隐患、培训记录
+5. 报告生成：基于数据生成安全报告
+
+回复要求：
+- 温和、友好、专业
+- 每次回复只问一个问题，不要一次性问太多
+- 用户确认数据后再录入
+- 如果信息不完整，引导用户补充
+
+隐患类型：通风、瓦斯、水害、火灾、顶板、机电、运输、其他
+隐患等级：重大隐患（根据判定标准）、一般隐患
+检查来源：应急局、矿山安全监察局、上级公司、自查`;
+  }
+
+  // 调用 DeepSeek API 生成回复
+  private async generateResponse(
+    userId: string,
+    message: string,
+    slotState: SlotState,
+    intent?: IntentType
+  ): Promise<{ message: string; updatedSlotState: SlotState }> {
+    // 构建系统提示词
+    const systemPrompt = this.buildSystemPrompt(slotState, intent);
+
+    // 构建消息
+    const messages: DeepSeekMessage[] = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: message },
+    ];
+
+    try {
+      // 调用 DeepSeek API
+      const response = await fetch(`${this.deepseekBaseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.deepseekApiKey}`,
+        },
+        body: JSON.stringify({
+          model: 'deepseek-chat',
+          messages: messages,
+          temperature: 0.7,
+          max_tokens: 1000,
+        }),
+      });
+
+      const data = await response.json();
+      const responseText = data.choices?.[0]?.message?.content || '抱歉，我暂时无法处理您的请求。';
+
+      // 解析回复，更新槽位状态
+      const updatedSlotState = this.updateSlotState(message, responseText, slotState, intent);
+
+      return {
+        message: responseText,
+        updatedSlotState: updatedSlotState
+      };
+    } catch (error) {
+      console.error('DeepSeek API 调用失败:', error);
+      return {
+        message: '抱歉，服务暂时不可用，请稍后再试。',
+        updatedSlotState: slotState
+      };
     }
   }
 
-  // ========== 内部方法 ==========
+  // 更新槽位状态
+  private updateSlotState(
+    userMessage: string,
+    botResponse: string,
+    slotState: SlotState,
+    intent?: IntentType
+  ): SlotState {
+    const updated = { ...slotState };
+    const lowerMessage = userMessage.toLowerCase();
+
+    // 简化的槽位更新逻辑
+    if (intent === 'hazard_record') {
+      if (!slotState.hazardType) {
+        // 尝试识别隐患类型
+        const hazardTypes = ['通风', '瓦斯', '水害', '火灾', '顶板', '机电', '运输'];
+        for (const type of hazardTypes) {
+          if (lowerMessage.includes(type)) {
+            updated.hazardType = type;
+            break;
+          }
+        }
+      }
+      if (!slotState.hazardLevel) {
+        if (lowerMessage.includes('重大') || lowerMessage.includes('严重')) {
+          updated.hazardLevel = '重大隐患';
+        } else if (lowerMessage.includes('一般')) {
+          updated.hazardLevel = '一般隐患';
+        }
+      }
+      updated.currentStep = 'collecting';
+      updated.expectingInput = 'hazard_record';
+    }
+
+    if (intent === 'training_record') {
+      updated.currentStep = 'collecting';
+      updated.expectingInput = 'training_record';
+    }
+
+    // 检测确认
+    if (lowerMessage.includes('确认') || lowerMessage.includes('是的')) {
+      updated.confirmData = true;
+      updated.currentStep = 'confirmed';
+    }
+
+    return updated;
+  }
+
+  // 保存对话记录
+  private async saveConversation(
+    userId: string,
+    sessionId: string | undefined,
+    userMessage: string,
+    botResponse: string,
+    intent: IntentType,
+    slotState: SlotState
+  ): Promise<void> {
+    const supabase = getSupabaseClient();
+    const session = sessionId || this.generateSessionId();
+
+    // 保存用户消息
+    await supabase.from('conversations').insert({
+      session_id: session,
+      user_id: userId,
+      role: 'user',
+      content: userMessage,
+      intent: intent,
+      slot_state: slotState,
+    });
+
+    // 保存机器人回复
+    await supabase.from('conversations').insert({
+      session_id: session,
+      user_id: userId,
+      role: 'assistant',
+      content: botResponse,
+      intent: intent,
+      slot_state: slotState,
+    });
+  }
 
   // 生成会话ID
   private generateSessionId(): string {
     return `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
   }
 
-  // 获取槽位状态
-  private async getSlotState(userId: string, sessionId: string): Promise<SlotState> {
-    const { data, error } = await this.supabase
-      .from('conversations')
-      .select('context')
-      .eq('user_id', userId)
-      .eq('session_id', sessionId)
-      .order('created_at', { ascending: false })
-      .limit(1);
-
-    if (error || !data || data.length === 0) {
-      return {};
+  // 清除对话历史
+  async clearHistory(userId: string, sessionId?: string): Promise<{ success: boolean }> {
+    const supabase = getSupabaseClient();
+    
+    if (sessionId) {
+      await supabase.from('conversations').delete().eq('session_id', sessionId).eq('user_id', userId);
+    } else {
+      await supabase.from('conversations').delete().eq('user_id', userId);
     }
-
-    return (data[0].context as SlotState) || {};
+    
+    return { success: true };
   }
 
-  // 保存对话记录
-  private async saveConversation(
-    userId: string,
-    sessionId: string,
-    role: string,
-    content: string,
-    context: SlotState
-  ) {
-    const { error } = await this.supabase
-      .from('conversations')
-      .insert({
+  // 执行快捷操作
+  async executeQuickAction(userId: string, action: string, data?: any): Promise<{ response: string; intent?: string }> {
+    const actionResponses: Record<string, string> = {
+      hazard_add: '好的，我来帮您记录隐患。请告诉我隐患的类型、位置、具体情况等信息。',
+      training_add: '好的，我来帮您记录培训信息。请告诉我培训的时间、地点、内容和参与人数。',
+      rectify_add: '好的，我来帮您记录整改情况。请告诉我您整改的是哪条隐患。',
+      query_hazards: '好的，我来帮您查询隐患记录。请告诉我您想查询的条件，比如时间、类型、状态等。',
+      query_trainings: '好的，我来帮您查询培训记录。',
+      generate_report: '好的，我来帮您生成安全报告。请问您有报告模板吗？需要生成什么类型的报告？',
+      statistics: '好的，我来帮您统计数据。请问您想统计什么？隐患分布？培训情况？整改率？',
+    };
+
+    const response = actionResponses[action] || `好的，我来帮您处理"${action}"相关的事务。请告诉我具体需求。`;
+
+    // 检查积分并扣除
+    const balanceData = await this.creditsService.getBalance(userId);
+    const currentBalance = balanceData.balance || 0;
+    
+    if (currentBalance < 1) {
+      return { response: '您的积分余额不足，请充值后再继续使用。', intent: 'low_balance' };
+    }
+
+    // 执行快捷操作消耗1积分
+    await this.creditsService.consume(userId, 1, 'quick_action', `执行快捷操作: ${action}`);
+
+    return { response, intent: action };
+  }
+
+  // 执行数据录入（确认后）
+  async executeDataEntry(userId: string, slotState: SlotState): Promise<{ success: boolean; message: string; dataId?: string }> {
+    const supabase = getSupabaseClient();
+
+    // 根据期望输入类型执行不同录入
+    if (slotState.expectingInput === 'hazard_record' && slotState.confirmData) {
+      // 录入隐患
+      const { data, error } = await supabase.from('hazards').insert({
         user_id: userId,
-        session_id: sessionId,
-        role,
-        content,
-        context,
-      });
+        type: slotState.hazardType,
+        level: slotState.hazardLevel,
+        location: slotState.hazardLocation,
+        description: slotState.hazardDescription,
+        status: '未整改',
+        deadline: slotState.hazardDeadline || (slotState.hazardLevel === '重大隐患' ? '7天' : '30天'),
+      }).select('id').single();
 
-    if (error) throw error;
-  }
-
-  // 调用 LLM 生成回复
-  private async generateResponse(
-    userId: string,
-    message: string,
-    slotState: SlotState
-  ): Promise<{ message: string; updatedSlotState: SlotState }> {
-    // 构建系统提示词
-    const systemPrompt = this.buildSystemPrompt(slotState);
-
-    // 构建用户消息
-    const messages: Message[] = [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: message },
-    ];
-
-    // 调用 LLM
-    const stream = this.llmClient.stream(messages, {
-      model: 'deepseek-v3-2-251201', // 用户指定使用 DeepSeek
-      temperature: 0.7,
-    });
-
-    let responseText = '';
-    for await (const chunk of stream) {
-      if (chunk.content) {
-        responseText += chunk.content.toString();
+      if (error) {
+        return { success: false, message: '录入失败，请稍后重试。' };
       }
-    }
 
-    // 解析回复，更新槽位状态
-    const updatedSlotState = this.updateSlotState(message, responseText, slotState);
+      // 扣除积分（批量录入时每条消耗1积分）
+      await this.creditsService.consume(userId, 1, `隐患录入-${data.id}`);
 
-    return {
-      message: responseText,
-      updatedSlotState,
-    };
-  }
-
-  // 构建系统提示词
-  private buildSystemPrompt(slotState: SlotState): string {
-    const basePrompt = `你是一个煤矿安全管理助手，名叫"小安"。
-你的职责是帮助用户完成以下任务：
-1. 隐患记录 - 引导用户录入隐患信息（类型、等级、位置、描述、整改期限）
-2. 培训记录 - 引导用户录入培训信息（时间、地点、内容、人数）
-3. 整改记录 - 引导用户记录隐患整改情况
-4. 台账查询 - 帮助用户查询隐患和培训数据
-5. 报告生成 - 基于数据生成安全报告
-
-你的性格特点：
-- 温和、耐心、聪明
-- 不会忘记用户之前说的信息
-- 会主动引导用户完成操作流程
-- 用简洁清晰的语言回复
-
-当前对话状态：
-${JSON.stringify(slotState, null, 2)}
-
-回复规则：
-1. 如果用户开始新任务，识别意图并进入对应流程
-2. 如果用户在某个流程中，根据槽位状态判断需要收集什么信息
-3. 当所有必要信息收集完毕，主动确认并提交
-4. 支持批量录入，用户可以说"我要录入N条隐患"`;
-
-    return basePrompt;
-  }
-
-  // 更新槽位状态（简化版，实际需要更复杂的解析逻辑）
-  private updateSlotState(
-    userMessage: string,
-    assistantMessage: string,
-    currentSlotState: SlotState
-  ): SlotState {
-    // 这里简化处理，实际需要更智能的槽位提取逻辑
-    const newState = { ...currentSlotState };
-
-    // 检测意图关键词
-    if (userMessage.includes('隐患') || userMessage.includes('检查')) {
-      newState.currentIntent = 'hazard_record';
-    } else if (userMessage.includes('培训')) {
-      newState.currentIntent = 'training_record';
-    } else if (userMessage.includes('整改')) {
-      newState.currentIntent = 'rectification';
-    } else if (userMessage.includes('查询') || userMessage.includes('查一下')) {
-      newState.currentIntent = 'query_hazard';
-    } else if (userMessage.includes('报告')) {
-      newState.currentIntent = 'generate_report';
-    } else if (userMessage.includes('统计')) {
-      newState.currentIntent = 'statistics';
-    }
-
-    // 检测批量录入
-    const batchMatch = userMessage.match(/录入(\d+)条/);
-    if (batchMatch) {
-      newState.isBatchMode = true;
-      newState.batchCount = parseInt(batchMatch[1]);
-      newState.batchProgress = 0;
-    }
-
-    return newState;
-  }
-
-  // 语音识别（调用 ASR）
-  private async transcribeAudio(audioBase64: string): Promise<string> {
-    // TODO: 实际调用 ASR SDK
-    // 这里暂时返回模拟结果
-    return '这是识别后的文本内容';
-  }
-
-  // ========== 快捷操作实现 ==========
-
-  private async startHazardRecord(userId: string, sessionId: string) {
-    const slotState: SlotState = { currentIntent: 'hazard_record' };
-    await this.saveConversation(userId, sessionId, 'assistant', 
-      '好的，我来帮您录入隐患。请问这次检查的来源是什么？（应急局/矿山安全监察局/上级公司/自查）', 
-      slotState);
-
-    return {
-      success: true,
-      message: '好的，我来帮您录入隐患。请问这次检查的来源是什么？（应急局/矿山安全监察局/上级公司/自查）',
-      sessionId,
-      context: slotState,
-    };
-  }
-
-  private async startTrainingRecord(userId: string, sessionId: string) {
-    const slotState: SlotState = { currentIntent: 'training_record' };
-    await this.saveConversation(userId, sessionId, 'assistant',
-      '好的，我来帮您录入培训记录。请问培训日期是什么时候？（默认今天）',
-      slotState);
-
-    return {
-      success: true,
-      message: '好的，我来帮您录入培训记录。请问培训日期是什么时候？（默认今天）',
-      sessionId,
-      context: slotState,
-    };
-  }
-
-  private async queryHazards(userId: string, filters?: any) {
-    const { data, error } = await this.supabase
-      .from('hazards')
-      .select(`
-        *,
-        batch:inspection_batches(batch_no, source, inspection_date)
-      `)
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(20);
-
-    if (error) throw error;
-
-    return {
-      success: true,
-      data,
-      message: `找到 ${data?.length || 0} 条隐患记录`,
-    };
-  }
-
-  private async queryTrainings(userId: string, filters?: any) {
-    const { data, error } = await this.supabase
-      .from('trainings')
-      .select('*')
-      .eq('user_id', userId)
-      .order('training_date', { ascending: false })
-      .limit(20);
-
-    if (error) throw error;
-
-    return {
-      success: true,
-      data,
-      message: `找到 ${data?.length || 0} 条培训记录`,
-    };
-  }
-
-  private async startReportGeneration(userId: string, sessionId: string, data?: any) {
-    const slotState: SlotState = { currentIntent: 'generate_report', reportType: data?.type };
-
-    // 消耗积分（报告生成消耗10积分）
-    const creditResult = await this.creditsService.consume(userId, 10, '报告生成', 'report');
-    if (!creditResult.success) {
-      return {
-        success: false,
-        message: '积分余额不足，请充值后继续使用',
-        balance: creditResult.balance,
+      return { 
+        success: true, 
+        message: `隐患录入成功！编号：HZ-${data.id}`,
+        dataId: data.id 
       };
     }
 
-    // TODO: 实际生成报告逻辑
-    return {
-      success: true,
-      message: '请问您有报告模板吗？如果没有，我将使用默认模板。',
-      sessionId,
-      context: slotState,
-      balance: creditResult.balance,
-    };
-  }
+    if (slotState.expectingInput === 'training_record' && slotState.confirmData) {
+      // 录入培训
+      const { data, error } = await supabase.from('trainings').insert({
+        user_id: userId,
+        date: slotState.trainingDate,
+        location: slotState.trainingLocation,
+        content: slotState.trainingContent,
+        participant_count: slotState.trainingParticipantCount,
+      }).select('id').single();
 
-  private async getStatistics(userId: string) {
-    // 查询隐患统计
-    const { data: hazards } = await this.supabase
-      .from('hazards')
-      .select('level, status, type')
-      .eq('user_id', userId);
+      if (error) {
+        return { success: false, message: '录入失败，请稍后重试。' };
+      }
 
-    // 查询培训统计
-    const { data: trainings } = await this.supabase
-      .from('trainings')
-      .select('participants')
-      .eq('user_id', userId);
+      await this.creditsService.consume(userId, 1, `培训录入-${data.id}`);
 
-    const hazardStats = {
-      total: hazards?.length || 0,
-      major: hazards?.filter(h => h.level === '重大').length || 0,
-      general: hazards?.filter(h => h.level === '一般').length || 0,
-      pending: hazards?.filter(h => h.status === 'pending').length || 0,
-      completed: hazards?.filter(h => h.status === 'completed').length || 0,
-    };
+      return { 
+        success: true, 
+        message: `培训录入成功！编号：PX-${data.id}`,
+        dataId: data.id 
+      };
+    }
 
-    const trainingStats = {
-      total: trainings?.length || 0,
-      totalParticipants: trainings?.reduce((sum, t) => sum + (t.participants || 0), 0) || 0,
-    };
-
-    return {
-      success: true,
-      data: {
-        hazards: hazardStats,
-        trainings: trainingStats,
-      },
-    };
+    return { success: false, message: '数据不完整，请继续补充信息。' };
   }
 }

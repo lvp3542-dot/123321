@@ -132,7 +132,7 @@ export class CreditsService {
   }
 
   // 消耗积分
-  async consume(userId: string, amount: number, description: string, operationType: string) {
+  async consume(userId: string, amount: number, description: string, operationType?: string) {
     // 1. 获取当前余额
     const balance = await this.getBalance(userId);
     

@@ -8,10 +8,11 @@ export class ChatController {
   // 发送消息（对话接口）
   @Post('message')
   async sendMessage(
-    @Body() body: { message: string; sessionId?: string; context?: any },
+    @Body() body: { userId: string; message: string; sessionId?: string; context?: any },
     @Request() req: any
   ) {
-    const userId = req.user?.id || 'test-user-id';
+    const userId = body.userId || req.user?.id || 'test-user-id';
+    console.log('收到对话请求:', { userId, message: body.message });
     return this.chatService.processMessage(userId, body.message, body.sessionId, body.context);
   }
 
