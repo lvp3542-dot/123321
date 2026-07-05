@@ -203,11 +203,30 @@ export class ChatService {
 
   // 构建系统提示词
   private buildSystemPrompt(slotState: SlotState, intent?: IntentType): string {
+    // 获取当前日期信息
+    const now = new Date();
+    const todayStr = now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const yesterdayStr = yesterday.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const tomorrowStr = tomorrow.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+    
     return `你是煤矿安全管理助手，负责帮助用户录入隐患、培训、整改记录，生成安全报告，查询数据。
+
+【重要：时间理解能力】
+- 今天是：${todayStr}
+- 昨天是：${yesterdayStr}
+- 明天是：${tomorrowStr}
+当用户说"昨天"、"今天"、"明天"、"上周"、"上周五"等相对时间时，你必须自动转换为具体日期。
+例如：用户说"昨天培训" → 你理解为"${yesterdayStr}培训"，不要再问具体时间。
 
 当前对话状态：
 - 当前步骤：${slotState.currentStep || '初始'}
 - 期望输入：${slotState.expectingInput || '无'}
+${slotState.trainingDate ? `- 已记录培训时间：${slotState.trainingDate}` : ''}
+${slotState.trainingLocation ? `- 已记录培训地点：${slotState.trainingLocation}` : ''}
+${slotState.trainingContent ? `- 已记录培训内容：${slotState.trainingContent}` : ''}
+${slotState.trainingParticipantCount ? `- 已记录培训人数：${slotState.trainingParticipantCount}人` : ''}
 
 你的职责：
 1. 隐患录入：引导用户录入隐患信息（类型、等级、位置、描述、整改期限）
@@ -221,6 +240,7 @@ export class ChatService {
 - 每次回复只问一个问题，不要一次性问太多
 - 用户确认数据后再录入
 - 如果信息不完整，引导用户补充
+- 当用户提到相对时间（昨天、今天、上周等），自动转换为具体日期，不要重复询问时间
 
 隐患类型：通风、瓦斯、水害、火灾、顶板、机电、运输、其他
 隐患等级：重大隐患（根据判定标准）、一般隐患
@@ -299,6 +319,44 @@ export class ChatService {
     const updated = { ...slotState };
     const lowerMessage = userMessage.toLowerCase();
 
+    // 解析相对时间
+    const parseRelativeTime = (msg: string): string | null => {
+      const now = new Date();
+      if (msg.includes('昨天')) {
+        const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        return yesterday.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+      }
+      if (msg.includes('今天')) {
+        return now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+      }
+      if (msg.includes('明天')) {
+        const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+        return tomorrow.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+      }
+      if (msg.includes('前天')) {
+        const twoDaysAgo = new Date(now.getTime() - 48 * 60 * 60 * 1000);
+        return twoDaysAgo.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+      }
+      // 上周
+      if (msg.includes('上周') || msg.includes('上个星期')) {
+        const lastWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        return lastWeek.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+      }
+      return null;
+    };
+
+    // 解析人数
+    const parseParticipantCount = (msg: string): number | null => {
+      const patterns = [/(\d+)人/, /(\d+)个/, /有(\d+)/, /(\d+)名/, /(\d+)位/];
+      for (const pattern of patterns) {
+        const match = msg.match(pattern);
+        if (match) {
+          return parseInt(match[1], 10);
+        }
+      }
+      return null;
+    };
+
     // 简化的槽位更新逻辑
     if (intent === 'hazard_record') {
       if (!slotState.hazardType) {
@@ -323,6 +381,24 @@ export class ChatService {
     }
 
     if (intent === 'training_record') {
+      // 解析培训时间
+      const relativeTime = parseRelativeTime(userMessage);
+      if (relativeTime) {
+        updated.trainingDate = relativeTime;
+      }
+      // 解析培训人数
+      const count = parseParticipantCount(userMessage);
+      if (count) {
+        updated.trainingParticipantCount = count;
+      }
+      // 解析培训内容（关键词）
+      const trainingKeywords = ['安全规程', '安全培训', '操作规程', '安全知识', '安全教育', '应急预案', '消防', '瓦斯', '顶板'];
+      for (const keyword of trainingKeywords) {
+        if (userMessage.includes(keyword)) {
+          updated.trainingContent = keyword;
+          break;
+        }
+      }
       updated.currentStep = 'collecting';
       updated.expectingInput = 'training_record';
     }
