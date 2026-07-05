@@ -11,7 +11,7 @@ export class AuthController {
    * 后端用 code 换取 openid，自动注册/登录
    * 同时校验设备ID，防止同一设备批量注册
    */
-  @Post('wx-login')
+  @Post('wechat-login')
   @HttpCode(HttpStatus.OK)
   async wxLogin(
     @Body() body: { 

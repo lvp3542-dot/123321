@@ -5,6 +5,9 @@ import { getSupabaseClient } from '@/storage/supabase-client';
 const WX_APPID = process.env.WX_APPID || '';
 const WX_SECRET = process.env.WX_SECRET || '';
 
+// 管理员 openid 列表（逗号分隔，需要在环境变量中配置）
+const ADMIN_OPENIDS = (process.env.ADMIN_OPENIDS || '').split(',').filter(id => id.trim());
+
 // 设备限制配置
 const MAX_ACCOUNTS_PER_DEVICE = 3; // 同一设备最多注册3个账号
 const DEVICE_COOLDOWN_HOURS = 24; // 24小时冷却期
@@ -47,13 +50,16 @@ export class AuthService {
         }
       }
       
+      // 检查是否是管理员
+      const isAdminUser = ADMIN_OPENIDS.includes(openid);
+      
       const { data: newProfile, error: createError } = await client
         .from('profiles')
         .insert({
           openid,
           nick_name: nickName || '微信用户',
           avatar_url: avatarUrl,
-          is_admin: false,
+          is_admin: isAdminUser, // 如果 openid 在管理员列表中，设置为管理员
           device_id: deviceId || null,
         })
         .select()
@@ -72,12 +78,23 @@ export class AuthService {
         isNewUser: true,
         nickName: newProfile.nick_name,
         avatarUrl: newProfile.avatar_url,
-        isAdmin: false,
+        isAdmin: isAdminUser,
         credits: 500, // 新用户赠送积分
       };
     }
     
-    // 4. 已存在用户，获取积分余额
+    // 4. 已存在用户，检查并更新管理员身份
+    const isAdminUser = ADMIN_OPENIDS.includes(openid);
+    if (isAdminUser && !existingProfile.is_admin) {
+      // 如果 openid 在管理员列表中但当前不是管理员，更新为管理员
+      await client
+        .from('profiles')
+        .update({ is_admin: true })
+        .eq('id', existingProfile.id);
+      console.log(`用户 ${openid} 已更新为管理员`);
+    }
+    
+    // 获取积分余额
     const { data: creditData } = await client
       .from('user_credits')
       .select('balance')
@@ -89,7 +106,7 @@ export class AuthService {
       isNewUser: false,
       nickName: existingProfile.nick_name,
       avatarUrl: existingProfile.avatar_url,
-      isAdmin: existingProfile.is_admin || false,
+      isAdmin: isAdminUser || existingProfile.is_admin || false,
       credits: creditData?.balance || 0,
     };
   }
