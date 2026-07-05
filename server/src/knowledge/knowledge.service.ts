@@ -43,7 +43,7 @@ export class KnowledgeService {
     return data || [];
   }
 
-  // 上传文件（记录元数据）
+  // 上传文件（记录元数据 + 文件内容）
   async uploadFile(
     fileName: string,
     fileType: string,
@@ -51,7 +51,8 @@ export class KnowledgeService {
     fileSize: number,
     category: string,
     uploadedBy: string,
-    isAdminOnly: boolean
+    isAdminOnly: boolean,
+    content?: string // 解析后的文件内容
   ) {
     const { data, error } = await this.supabase
       .from('knowledge_files')
@@ -63,6 +64,7 @@ export class KnowledgeService {
         category: category,
         uploaded_by: uploadedBy,
         is_active: true,
+        description: content || '', // 存储解析后的文本内容
       })
       .select()
       .single();
@@ -108,5 +110,28 @@ export class KnowledgeService {
 
     if (error) throw error;
     return data;
+  }
+
+  // 获取知识库内容（供 AI 使用）
+  async getKnowledgeContent(category?: string) {
+    let query = this.supabase
+      .from('knowledge_files')
+      .select('file_name, file_type, description, category')
+      .eq('is_active', true);
+    
+    if (category) {
+      query = query.eq('category', category);
+    }
+    
+    const { data, error } = await query;
+    if (error) throw error;
+    
+    // 返回所有文件的文本内容
+    return data?.map(f => ({
+      filename: f.file_name,
+      type: f.file_type,
+      category: f.category,
+      content: f.description || ''
+    })) || [];
   }
 }

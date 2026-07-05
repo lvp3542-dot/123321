@@ -4,6 +4,9 @@ import { KnowledgeService } from './knowledge.service';
 import { AuthService } from '../auth/auth.service';
 import { S3Storage } from 'coze-coding-dev-sdk';
 import * as path from 'path';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const pdfParse = require('pdf-parse');
+import * as mammoth from 'mammoth';
 
 // 初始化 S3Storage
 const storage = new S3Storage({
@@ -20,6 +23,40 @@ export class KnowledgeController {
     private knowledgeService: KnowledgeService,
     private authService: AuthService
   ) {}
+
+  // 解析文件内容
+  private async parseFileContent(file: Express.Multer.File): Promise<string> {
+    const ext = path.extname(file.originalname).toLowerCase();
+    
+    try {
+      // TXT 文件：直接读取 UTF-8 编码
+      if (ext === '.txt') {
+        return file.buffer.toString('utf-8');
+      }
+      
+      // PDF 文件：使用 pdf-parse 解析
+      if (ext === '.pdf') {
+        const data = await pdfParse(file.buffer);
+        return data.text || '';
+      }
+      
+      // Word 文件：使用 mammoth 解析
+      if (ext === '.doc' || ext === '.docx') {
+        const result = await mammoth.extractRawText({ buffer: file.buffer });
+        return result.value || '';
+      }
+      
+      // Excel 文件：暂不支持解析，返回提示
+      if (ext === '.xls' || ext === '.xlsx') {
+        return '[Excel文件，需要专门查看]';
+      }
+      
+      return '[文件类型不支持解析]';
+    } catch (error) {
+      console.error('解析文件内容失败:', error);
+      return `[解析失败: ${error?.message || '未知错误'}]`;
+    }
+  }
 
   // 获取所有知识库文件
   @Get('files')
@@ -44,6 +81,7 @@ export class KnowledgeController {
           category: f.category,
           createdAt: f.created_at?.split('T')[0] || '',
           fileUrl: fileUrl,
+          content: f.description || '', // 返回解析后的内容
           isAdminOnly: f.category === '法律法规' || f.category === '判定标准' || f.category === '模板'
         };
       }));
@@ -105,6 +143,14 @@ export class KnowledgeController {
         contentType = 'text/plain';
       }
 
+      // 解析文件内容（提取文本）
+      console.log('开始解析文件内容:', file.originalname);
+      const fileContent = await this.parseFileContent(file);
+      console.log('文件内容解析完成，长度:', fileContent.length);
+      
+      // 截取前 50000 字符（防止内容过长）
+      const truncatedContent = fileContent.substring(0, 50000);
+
       // 上传到 TOS 对象存储
       const fileKey = await storage.uploadFile({
         fileContent: file.buffer,
@@ -120,7 +166,7 @@ export class KnowledgeController {
         expireTime: 86400 
       });
 
-      // 保存文件元数据到数据库（存储 key 而非 URL）
+      // 保存文件元数据到数据库（存储 key 和解析后的内容）
       const result = await this.knowledgeService.uploadFile(
         file.originalname,
         fileType,
@@ -128,7 +174,8 @@ export class KnowledgeController {
         file.size,
         category,
         userId,
-        isAdminOnly
+        isAdminOnly,
+        truncatedContent // 存储解析后的文本内容
       );
 
       return { 
@@ -136,7 +183,8 @@ export class KnowledgeController {
         msg: '上传成功', 
         data: { 
           fileId: result.id, 
-          fileUrl: fileUrl // 返回临时 URL 供前端立即使用
+          fileUrl: fileUrl,
+          contentPreview: truncatedContent.substring(0, 200) // 返回前 200 字符预览
         } 
       };
     } catch (error) {
