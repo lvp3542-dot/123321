@@ -19,7 +19,10 @@ export default defineAppConfig({
     'pages/trainings/add/index',
     'pages/trainings/detail/index',
     'pages/feedback/index',
-    'pages/exemption/index'
+    'pages/exemption/index',
+    'pages/profile/index',
+    'pages/notification-settings/index',
+    'pages/security-settings/index'
   ],
   window: {
     backgroundTextStyle: 'light',

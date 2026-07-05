@@ -46,15 +46,15 @@ export default function SettingsPage() {
   }
 
   const goToUserInfo = () => {
-    Taro.showToast({ title: '用户信息页面开发中', icon: 'none' })
+    Taro.navigateTo({ url: '/pages/profile/index' })
   }
 
   const goToNotificationSettings = () => {
-    Taro.showToast({ title: '通知设置开发中', icon: 'none' })
+    Taro.navigateTo({ url: '/pages/notification-settings/index' })
   }
 
   const goToSecuritySettings = () => {
-    Taro.showToast({ title: '安全设置开发中', icon: 'none' })
+    Taro.navigateTo({ url: '/pages/security-settings/index' })
   }
 
   const goToAdminPage = () => {
