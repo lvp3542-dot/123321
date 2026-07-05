@@ -4,8 +4,7 @@ import { Input } from '@/components/ui/input'
 import Taro from '@tarojs/taro'
 import { Button } from '@/components/ui/button'
 import {
-  Shield, Mic, MicOff, Send, Copy, Gift,
-  FileText, Upload, Settings
+  Shield, Mic, MicOff, Send, Copy
 } from 'lucide-react-taro'
 import { Network } from '@/network'
 
@@ -17,14 +16,6 @@ const QUICK_ACTIONS = [
   { id: 'query', label: '查询台账', color: '#8B5CF6' },
   { id: 'report', label: '生成报告', color: '#F59E0B' },
   { id: 'stats', label: '数据统计', color: '#6366F1' }
-]
-
-// 底部功能栏
-const BOTTOM_ACTIONS = [
-  { id: 'batch', label: '批量录入', icon: Upload },
-  { id: 'knowledge', label: '知识库', icon: FileText },
-  { id: 'credits', label: '积分', icon: Gift },
-  { id: 'settings', label: '设置', icon: Settings }
 ]
 
 export default function Index() {
@@ -114,10 +105,6 @@ export default function Index() {
     setTimeout(() => sendMessage(), 100)
   }
 
-  const goToCredits = () => {
-    Taro.navigateTo({ url: '/pages/credits/index' })
-  }
-
   const handleConfirm = () => {
     setInputText('确认录入')
     setTimeout(() => sendMessage(), 100)
@@ -205,7 +192,7 @@ export default function Index() {
 
   // 底部区域总高度计算：快捷操作约55px + 输入区域约62px + 功能栏约44px = 约161px
   // 加上 TabBar 约50px = 约211px
-  const BOTTOM_HEIGHT = '230px' // 底部固定区域高度 + TabBar
+  const BOTTOM_HEIGHT = '190px' // 底部固定区域高度 + TabBar（快捷操作+输入框约140px + TabBar 50px）
 
   return (
     <View style={{ height: '100vh', backgroundColor: '#F5F5F5', position: 'relative' }}>
@@ -231,9 +218,8 @@ export default function Index() {
           </View>
           <Text className="text-white text-lg font-bold">煤矿安全管理助手</Text>
         </View>
-        <View className="flex items-center bg-white rounded-full px-3 py-1" onClick={goToCredits}>
-          <Gift size={16} color="#F97316" />
-          <Text className="text-sm font-semibold ml-1">{creditBalance}</Text>
+        <View className="flex items-center bg-white rounded-full px-3 py-1">
+          <Text className="text-sm font-semibold">积分: {creditBalance}</Text>
         </View>
       </View>
 
@@ -368,43 +354,6 @@ export default function Index() {
           >
             <Send size={20} color="#fff" />
           </View>
-        </View>
-
-        {/* 底部功能栏 */}
-        <View style={{
-          display: 'flex',
-          flexDirection: 'row',
-          justifyContent: 'space-around',
-          padding: '8px 16px',
-          backgroundColor: '#FAFAFA'
-        }}
-        >
-          {BOTTOM_ACTIONS.map(action => (
-            <View
-              key={action.id}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center'
-              }}
-              onClick={() => {
-                if (action.id === 'batch') {
-                  Taro.navigateTo({ url: '/pages/batch-import/index' })
-                } else if (action.id === 'knowledge') {
-                  Taro.navigateTo({ url: '/pages/knowledge/index' })
-                } else if (action.id === 'credits') {
-                  Taro.navigateTo({ url: '/pages/credits/index' })
-                } else if (action.id === 'settings') {
-                  Taro.navigateTo({ url: '/pages/settings/index' })
-                }
-              }}
-            >
-              <action.icon size={18} color="#666" />
-              <Text style={{ fontSize: '11px', color: '#666', marginTop: '2px' }}>
-                {action.label}
-              </Text>
-            </View>
-          ))}
         </View>
       </View>
     </View>

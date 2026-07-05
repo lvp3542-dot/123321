@@ -3,7 +3,7 @@ import Taro from '@tarojs/taro'
 import { useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, User, Bell, Shield, LogOut, Crown } from 'lucide-react-taro'
+import { User, Bell, Shield, LogOut, Crown, FileText, Gift, Upload } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 export default function SettingsPage() {
@@ -61,13 +61,22 @@ export default function SettingsPage() {
     Taro.navigateTo({ url: '/pages/admin/index' })
   }
 
+  const goToKnowledge = () => {
+    Taro.navigateTo({ url: '/pages/knowledge/index' })
+  }
+
+  const goToCredits = () => {
+    Taro.navigateTo({ url: '/pages/credits/index' })
+  }
+
+  const goToBatchImport = () => {
+    Taro.navigateTo({ url: '/pages/batch-import/index' })
+  }
+
   return (
     <View className="flex flex-col bg-[#F5F5F5]" style={{ minHeight: '100vh', paddingBottom: '60px' }}>
       {/* 顶部导航 */}
       <View className="bg-[#1E3A5F] px-4 py-4 flex items-center">
-        <View className="mr-3" onClick={() => Taro.navigateBack()}>
-          <ArrowLeft size={24} color="#fff" />
-        </View>
         <Text className="text-white text-lg font-bold">设置</Text>
       </View>
 
@@ -92,6 +101,27 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
+        {/* 功能入口 */}
+        <Card className="mb-4">
+          <CardContent className="p-0">
+            <View className="flex items-center p-4 border-b border-gray-100" onClick={goToBatchImport}>
+              <Upload size={20} color="#3B82F6" />
+              <Text className="ml-3 text-sm text-gray-800">批量录入</Text>
+              <Text className="ml-auto text-xs text-gray-400">快速导入数据</Text>
+            </View>
+            <View className="flex items-center p-4 border-b border-gray-100" onClick={goToKnowledge}>
+              <FileText size={20} color="#10B981" />
+              <Text className="ml-3 text-sm text-gray-800">知识库</Text>
+              <Text className="ml-auto text-xs text-gray-400">法律法规/模板</Text>
+            </View>
+            <View className="flex items-center p-4" onClick={goToCredits}>
+              <Gift size={20} color="#F59E0B" />
+              <Text className="ml-3 text-sm text-gray-800">积分管理</Text>
+              <Text className="ml-auto text-xs text-gray-400">充值/余额</Text>
+            </View>
+          </CardContent>
+        </Card>
+
         {/* 设置选项 */}
         <Card className="mb-4">
           <CardContent className="p-0">
@@ -99,7 +129,7 @@ export default function SettingsPage() {
               <Bell size={20} color="#666" />
               <Text className="ml-3 text-sm text-gray-800">通知设置</Text>
             </View>
-            <View className="flex items-center p-4 border-b border-gray-100" onClick={goToSecuritySettings}>
+            <View className="flex items-center p-4" onClick={goToSecuritySettings}>
               <Shield size={20} color="#666" />
               <Text className="ml-3 text-sm text-gray-800">安全设置</Text>
             </View>

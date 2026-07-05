@@ -37,22 +37,22 @@ export default defineAppConfig({
         selectedIconPath: './assets/tabbar/home-active.png'
       },
       {
-        pagePath: 'pages/hazards/index',
-        text: '隐患',
+        pagePath: 'pages/records/index',
+        text: '隐患及台账',
         iconPath: './assets/tabbar/shield.png',
         selectedIconPath: './assets/tabbar/shield-active.png'
-      },
-      {
-        pagePath: 'pages/records/index',
-        text: '台账',
-        iconPath: './assets/tabbar/search.png',
-        selectedIconPath: './assets/tabbar/search-active.png'
       },
       {
         pagePath: 'pages/reports/index',
         text: '报告',
         iconPath: './assets/tabbar/file-text.png',
         selectedIconPath: './assets/tabbar/file-text-active.png'
+      },
+      {
+        pagePath: 'pages/settings/index',
+        text: '设置',
+        iconPath: './assets/tabbar/settings.png',
+        selectedIconPath: './assets/tabbar/settings-active.png'
       }
     ]
   }
