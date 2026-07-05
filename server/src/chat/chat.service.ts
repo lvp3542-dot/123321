@@ -602,12 +602,19 @@ Step 2: 用户回答后，直接确认信息并录入，不再追问等级、类
       const descPatterns = [
         /锚杆失效/,
         /锚杆松动/,
+        /顶板开裂/,
+        /顶板下沉/,
+        /顶板冒落/,
         /瓦斯超限/,
+        /瓦斯积聚/,
         /风量不足/,
         /皮带断裂/,
         /电缆破损/,
         /支护问题/,
         /安全隐患/,
+        /裂缝/,
+        /渗水/,
+        /变形/,
       ];
       for (const pattern of descPatterns) {
         const match = userMessage.match(pattern);
@@ -758,6 +765,7 @@ Step 2: 用户回答后，直接确认信息并录入，不再追问等级、类
         level: slotState.hazardLevel,
         location: slotState.hazardLocation || '待核实',
         description: slotState.hazardDescription,
+        source: slotState.inspectionSource,
         status: '未整改',
         deadline: slotState.hazardDeadline || (slotState.hazardLevel === '重大隐患' ? '7天' : '30天'),
       }).select('id').single();
