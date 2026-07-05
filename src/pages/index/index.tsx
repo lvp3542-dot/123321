@@ -333,7 +333,7 @@ export default function Index() {
       </ScrollView>
 
       {/* 快捷操作区域 */}
-      <View className="bg-white px-4 py-2 border-t border-gray-200">
+      <View className="bg-white px-4 py-3 border-t border-gray-200" style={{ marginBottom: '60px' }}>
         <View className="flex flex-row justify-around">
           {QUICK_ACTIONS.map(action => (
             <View
@@ -342,12 +342,12 @@ export default function Index() {
               onClick={() => handleQuickAction(action.id)}
             >
               <View 
-                className="w-12 h-12 rounded-full flex items-center justify-center mb-1"
+                className="w-10 h-10 rounded-full flex items-center justify-center"
                 style={{ backgroundColor: action.color + '20' }}
               >
-                <Shield size={20} color={action.color} />
+                <Shield size={18} color={action.color} />
               </View>
-              <Text className="text-xs text-gray-600">{action.label}</Text>
+              <Text className="text-sm text-gray-700 mt-1">{action.label}</Text>
             </View>
           ))}
         </View>
