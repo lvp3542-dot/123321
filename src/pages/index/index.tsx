@@ -313,12 +313,13 @@ export default function Index() {
         </View>
       </View>
 
-      {/* 消息列表区域 */}
+      {/* 消息列表区域 - 添加底部padding避免被遮挡 */}
       <ScrollView
         scrollY
         className="flex-1 px-4 py-2"
         scrollIntoView={scrollViewRef.current}
         scrollWithAnimation
+        style={{ paddingBottom: '280px' }}
       >
         {messages.map(msg => renderMessage(msg))}
         
