@@ -10,6 +10,7 @@ export type IntentType =
   | 'rectification'      // 整改记录
   | 'query_hazard'       // 查询隐患
   | 'query_training'     // 查询培训
+  | 'query_data'         // 通用数据查询
   | 'generate_report'    // 生成报告
   | 'statistics'         // 数据统计
   | 'unknown';           // 未知意图
@@ -247,6 +248,26 @@ export class ChatService {
       return 'generate_report';
     }
     
+    // 数据查询关键词
+    if (lowerMessage.includes('统计') || lowerMessage.includes('数据统计') || lowerMessage.includes('统计概览')) {
+      return 'statistics';
+    }
+    
+    if (lowerMessage.includes('查询') || lowerMessage.includes('查看') || lowerMessage.includes('台账')) {
+      if (lowerMessage.includes('隐患') || lowerMessage.includes('问题')) {
+        return 'query_hazard';
+      }
+      if (lowerMessage.includes('培训') || lowerMessage.includes('学习')) {
+        return 'query_training';
+      }
+      return 'query_data'; // 通用查询意图
+    }
+    
+    // 整改关键词
+    if (lowerMessage.includes('整改')) {
+      return 'rectification';
+    }
+    
     // 如果当前正在进行槽位填充，且没有明确意图切换，保持当前意图（避免上下文丢失）
     if (slotState.currentIntent && 
         slotState.currentStep !== 'init' && 
@@ -287,8 +308,8 @@ export class ChatService {
     return 'unknown';
   }
 
-  // 构建系统提示词
-  private buildSystemPrompt(slotState: SlotState, intent?: IntentType): string {
+  // 构建系统提示词（支持注入真实数据）
+  private async buildSystemPrompt(userId: string, slotState: SlotState, intent?: IntentType): Promise<string> {
     // 获取当前日期信息
     const now = new Date();
     const todayStr = now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
@@ -297,7 +318,125 @@ export class ChatService {
     const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     const tomorrowStr = tomorrow.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
     
+    // 当用户查询数据时，获取真实数据库数据
+    let realDataContext = '';
+    if (intent === 'query_hazard' || intent === 'query_data' || intent === 'generate_report' || intent === 'statistics') {
+      const supabase = getSupabaseClient();
+      
+      console.log('🔍 [buildSystemPrompt] 查询数据 userId:', userId, 'intent:', intent);
+      
+      // 查询隐患数据（使用 text 类型转换匹配）
+      // 注意：Supabase 不支持直接 cast，需要使用 filter 或 raw SQL
+      // 使用 or 条件匹配多个可能的 UUID 格式
+      const { data: hazards, error: hazardError } = await supabase
+        .from('hazards')
+        .select('id, type, level, location, description, source, status, created_at')
+        .filter('user_id', 'eq', userId)  // 尝试精确匹配
+        .order('created_at', { ascending: false });
+      
+      // 如果精确匹配失败，尝试使用 RPC 或直接查询所有数据
+      let finalHazards = hazards;
+      if (hazardError || !hazards || hazards.length === 0) {
+        // 尝试查询所有数据，然后在内存中过滤
+        const { data: allHazards } = await supabase
+          .from('hazards')
+          .select('id, type, level, location, description, source, status, created_at, user_id')
+          .order('created_at', { ascending: false });
+        
+        if (allHazards) {
+          // 在内存中过滤，转换 UUID 为字符串后比较
+          finalHazards = allHazards.filter(h => {
+            const uid = h.user_id;
+            if (typeof uid === 'string') return uid.includes(userId);
+            // 如果是对象（某些 Supabase 返回格式），尝试转换
+            return String(uid).includes(userId);
+          });
+        }
+      }
+      
+      console.log('📋 [buildSystemPrompt] 隐患查询结果:', finalHazards?.length || 0, '条');
+      
+      // 查询培训数据（使用相同逻辑）
+      const { data: trainings, error: trainingError } = await supabase
+        .from('trainings')
+        .select('id, title, content, participants, training_date')
+        .filter('user_id', 'eq', userId)
+        .order('training_date', { ascending: false });
+      
+      let finalTrainings = trainings;
+      if (trainingError || !trainings || trainings.length === 0) {
+        const { data: allTrainings } = await supabase
+          .from('trainings')
+          .select('id, title, content, participants, training_date, user_id')
+          .order('training_date', { ascending: false });
+        
+        if (allTrainings) {
+          finalTrainings = allTrainings.filter(t => {
+            const uid = t.user_id;
+            if (typeof uid === 'string') return uid.includes(userId);
+            return String(uid).includes(userId);
+          });
+        }
+      }
+      
+      console.log('📚 [buildSystemPrompt] 培训查询结果:', finalTrainings?.length || 0, '条');
+      
+      // 构建真实数据上下文
+      const hazardCount = finalHazards?.length || 0;
+      const trainingCount = finalTrainings?.length || 0;
+      
+      if (hazardCount > 0 || trainingCount > 0) {
+        realDataContext = `
+【⚠️ 最高优先级指令：严禁编造数据 ⚠️】
+
+🔴 特别警告：历史对话中可能包含错误的数据统计，请完全忽略历史对话中的任何数据数字、隐患列表、培训列表！只使用本系统提示词提供的真实数据！
+
+以下是从数据库查询的真实数据，你必须 100% 基于这些数据回答：
+- 禁止添加不存在的记录
+- 禁止修改已有记录的内容
+- 禁止猜测或推断任何数据
+- 如果用户问的数据不在列表中，回答"暂无该记录"
+
+📊 真实数据统计（绝对准确）：
+- 隐患记录总数：${hazardCount} 条（不是 ${hazardCount + 1} 条，不是 ${hazardCount * 2} 条，不是 10 条，就是 ${hazardCount} 条）
+- 培训记录总数：${trainingCount} 条
+
+📋 隐患记录完整列表（共 ${hazardCount} 条）：
+${finalHazards?.map((h, i) => `${i + 1}. [编号HZ-${h.id}] 类型：${h.type || '未知'} | 等级：${h.level || '未知'} | 位置：${h.location || '待核实'} | 描述：${h.description || '无'} | 来源：${h.source || '未知'} | 状态：${h.status || '未知'}`).join('\n') || '暂无隐患记录'}
+（以上是全部隐患，没有其他隐患，不要编造第 ${hazardCount + 1} 条）
+
+📋 培训记录完整列表（共 ${trainingCount} 条）：
+${finalTrainings?.map((t, i) => `${i + 1}. [编号PX-${t.id}] 内容：${t.title || t.content || '未知'} | 人数：${t.participants || 0}人 | 时间：${t.training_date || '未知'}`).join('\n') || '暂无培训记录'}
+（以上是全部培训，没有其他培训）
+
+⚠️ 再次强调：回答问题时，数字和内容必须与上述列表完全一致！
+`;
+      } else {
+        realDataContext = `
+【⚠️ 最高优先级指令：数据库为空 ⚠️】
+
+🔴 特别警告：历史对话中可能包含错误的数据统计，请完全忽略历史对话中的任何数据数字！数据库查询结果显示数据为空，你必须如实回答：
+- 隐患记录总数：0 条（不是 10 条，不是 5 条，就是 0 条）
+- 培训记录总数：0 条
+
+你必须如实回答：
+- "当前暂无隐患记录"
+- "当前暂无培训记录"
+- 不要编造任何数字，不要编造任何记录
+
+⚠️ 如果用户说有数据但你这里显示为空，可能原因：
+1. 数据未保存成功
+2. 用户ID不匹配
+3. 数据属于其他用户
+
+请如实告知用户上述可能原因，不要编造数据来迎合用户。
+`;
+      }
+    }
+    
     return `你是煤矿安全管理助手，负责帮助用户录入隐患、培训、整改记录，生成安全报告，查询数据。
+
+${realDataContext}
 
 【重要：时间理解能力】
 - 今天是：${todayStr}
@@ -379,8 +518,8 @@ Step 2: 用户回答后，直接确认信息并录入，不再追问等级、类
     intent?: IntentType,
     history?: any[]
   ): Promise<{ message: string; updatedSlotState: SlotState }> {
-    // 构建系统提示词
-    const systemPrompt = this.buildSystemPrompt(slotState, intent);
+    // 构建系统提示词（异步获取真实数据）
+    const systemPrompt = await this.buildSystemPrompt(userId, slotState, intent);
 
     // 构建消息数组（包含历史对话）
     const messages: DeepSeekMessage[] = [
