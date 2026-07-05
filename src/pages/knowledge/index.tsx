@@ -286,7 +286,12 @@ export default function KnowledgePage() {
   }
 
   const goBack = () => {
-    Taro.navigateBack()
+    // 尝试返回上一页，如果失败则跳转到设置页
+    Taro.navigateBack({
+      fail: () => {
+        Taro.redirectTo({ url: '/pages/settings/index' })
+      }
+    })
   }
 
   // 按分类分组显示文件
