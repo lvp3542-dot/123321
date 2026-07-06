@@ -200,4 +200,21 @@ export class HazardsService {
       typeDistribution,
     };
   }
+
+  // 完成整改 - 更新状态为已整改
+  async rectify(id: number) {
+    const client = getSupabaseClient();
+    
+    const { data, error } = await client
+      .from('hazards')
+      .update({ status: '已整改', updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .select();
+    
+    if (error) {
+      console.error('Rectify hazard error:', error);
+      throw new Error(error.message);
+    }
+    return data?.[0];
+  }
 }

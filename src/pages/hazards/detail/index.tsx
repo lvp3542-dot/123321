@@ -3,7 +3,8 @@ import Taro from '@tarojs/taro'
 import { useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { MapPin, Calendar, FileText } from 'lucide-react-taro'
+import { Button } from '@/components/ui/button'
+import { MapPin, Calendar, FileText, CircleCheck } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 interface Hazard {
@@ -22,6 +23,7 @@ interface Hazard {
 export default function HazardDetail() {
   const [hazard, setHazard] = useState<Hazard | null>(null)
   const [loading, setLoading] = useState(true)
+  const [updating, setUpdating] = useState(false)
 
   useEffect(() => {
     const id = Taro.getCurrentInstance().router?.params?.id
@@ -47,6 +49,32 @@ export default function HazardDetail() {
     }
   }
 
+  // 完成整改 - 直接更新状态为已整改
+  const handleCompleteRectification = async () => {
+    if (!hazard || updating) return
+    
+    setUpdating(true)
+    try {
+      const res = await Network.request({
+        url: `/api/hazards/${hazard.id}/rectify`,
+        method: 'POST'
+      })
+      console.log('Rectify response:', res.data)
+      if (res.data?.code === 200) {
+        // 更新本地状态
+        setHazard({ ...hazard, status: '已整改' })
+        Taro.showToast({ title: '整改完成', icon: 'success' })
+      } else {
+        Taro.showToast({ title: '更新失败', icon: 'error' })
+      }
+    } catch (err) {
+      console.error('Rectify failed:', err)
+      Taro.showToast({ title: '更新失败', icon: 'error' })
+    } finally {
+      setUpdating(false)
+    }
+  }
+
   const getLevelBadge = (level: string) => {
     switch (level) {
       case '重大隐患':
@@ -65,6 +93,9 @@ export default function HazardDetail() {
     }
     return <Badge variant="destructive"><Text>待整改</Text></Badge>
   }
+
+  // 是否待整改
+  const isPending = hazard && hazard.status !== '已整改' && hazard.status !== 'completed'
 
   if (loading) {
     return (
@@ -85,7 +116,7 @@ export default function HazardDetail() {
   return (
     <View className="flex flex-col h-full bg-gray-50">
       {/* 基本信息 */}
-      <View className="px-4 py-4">
+      <View className="px-4 py-4 flex-1">
         <Card>
           <CardHeader>
             <CardTitle>
@@ -135,12 +166,21 @@ export default function HazardDetail() {
         </Card>
       </View>
 
-      {/* 说明：整改通过AI对话完成 */}
-      <View className="px-4 py-2">
-        <View className="bg-blue-50 rounded-lg p-3">
-          <Text className="block text-blue-600 text-sm">提示：在首页对话中说&ldquo;整改了&rdquo;即可更新整改状态</Text>
+      {/* 底部操作按钮 */}
+      {isPending && (
+        <View style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '16px', backgroundColor: '#fff', borderTop: '1px solid #e5e7eb' }}>
+          <Button 
+            className="w-full bg-green-600"
+            onClick={handleCompleteRectification}
+            disabled={updating}
+          >
+            <View className="flex flex-row items-center justify-center gap-2">
+              <CircleCheck size={18} color="#fff" />
+              <Text className="text-white font-medium">{updating ? '更新中...' : '完成整改'}</Text>
+            </View>
+          </Button>
         </View>
-      </View>
+      )}
     </View>
   )
 }
