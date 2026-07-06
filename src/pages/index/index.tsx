@@ -34,6 +34,8 @@ export default function Index() {
   const [creditBalance, setCreditBalance] = useState(0)
   const [isRecording, setIsRecording] = useState(false)
   const [userId, setUserId] = useState('')
+  const [scrollIntoView, setScrollIntoView] = useState('')
+
 
   useEffect(() => {
     const storedUserId = Taro.getStorageSync('userId')
@@ -54,6 +56,12 @@ export default function Index() {
     }
   }, [])
 
+  // 自动滚动到底部
+  const scrollToBottom = () => {
+    // 使用 scroll-into-view 属性滚动到底部
+    setScrollIntoView('msg-bottom')
+  }
+
   const fetchBalance = async (uid: string) => {
     try {
       const res = await Network.request({ url: `/api/credits/balance?userId=${uid}` })
@@ -71,6 +79,8 @@ export default function Index() {
     const userMessage = inputText.trim()
     setInputText('')
     setMessages(prev => [...prev, { role: 'user', content: userMessage }])
+    // 滚动到最新消息
+    setTimeout(() => scrollToBottom(), 50)
     setLoading(true)
 
     try {
@@ -87,6 +97,8 @@ export default function Index() {
         content: response.message || '抱歉，我暂时无法处理您的请求。',
         confirmData: response.confirmData
       }])
+      // 收到AI回复后自动滚动到底部
+      setTimeout(() => scrollToBottom(), 100)
 
       // 更新积分余额
       if (response.balance) {
@@ -98,6 +110,7 @@ export default function Index() {
         role: 'assistant',
         content: '抱歉，服务暂时不可用，请稍后再试。'
       }])
+      setTimeout(() => scrollToBottom(), 100)
     } finally {
       setLoading(false)
     }
@@ -147,10 +160,10 @@ export default function Index() {
     Taro.showToast({ title: '录音结束', icon: 'none' })
   }
 
-  const renderMessage = (msg: any) => {
+  const renderMessage = (msg: any, index: number) => {
     if (msg.role === 'user') {
       return (
-        <View className="flex justify-end mb-4">
+        <View key={index} className="flex justify-end mb-4">
           <View className="max-w-[80%] bg-[#1E3A5F] text-white rounded-2xl px-4 py-3">
             <Text className="block text-base">{msg.content}</Text>
           </View>
@@ -159,7 +172,7 @@ export default function Index() {
     }
 
     return (
-      <View className="flex justify-start mb-4">
+      <View key={index} className="flex justify-start mb-4">
         <View className="max-w-[85%] bg-white rounded-2xl px-4 py-3 shadow-sm border border-gray-100">
           <View className="flex items-center mb-2">
             <View className="w-8 h-8 rounded-full bg-[#1E3A5F] flex items-center justify-center mr-2">
@@ -201,13 +214,9 @@ export default function Index() {
     )
   }
 
-  // 底部区域总高度计算：快捷操作约55px + 输入区域约62px + 功能栏约44px = 约161px
-  // 加上 TabBar 约50px = 约211px
-
-
   return (
     <View style={{ height: '100%', backgroundColor: '#F5F5F5', display: 'flex', flexDirection: 'column' }}>
-      {/* 顶部导航栏 - 作为flex容器第一个元素 */}
+      {/* 顶部导航栏 */}
       <View 
         style={{
           height: '52px',
@@ -229,16 +238,17 @@ export default function Index() {
         </View>
       </View>
 
-      {/* 消息列表区域 - flex 布局自动填充 */}
+      {/* 消息列表区域 - 添加 scroll-into-view 属性 */}
       <ScrollView
         scrollY
+        scrollIntoView={scrollIntoView}
         style={{
           padding: '16px',
           flex: 1
         }}
         scrollWithAnimation
       >
-        {messages.map(msg => renderMessage(msg))}
+        {messages.map((msg, index) => renderMessage(msg, index))}
         
         {loading && (
           <View className="flex justify-start mb-4">
@@ -248,10 +258,11 @@ export default function Index() {
           </View>
         )}
         
-        <View style={{ height: '20px' }} />
+        {/* 底部锚点元素 */}
+        <View id="msg-bottom" style={{ height: '20px' }} />
       </ScrollView>
 
-      {/* 底部区域 - flex 容器最后一个元素 */}
+      {/* 底部区域 */}
       <View 
         style={{
           backgroundColor: '#fff',
@@ -329,14 +340,13 @@ export default function Index() {
             {isRecording ? <MicOff size={20} color="#fff" /> : <Mic size={20} color="#666" />}
           </View>
 
-          {/* 输入框 - 使用 Input 组件 */}
-            <Input
-              className="flex-1 bg-[#F5F5F5] rounded-full border-none px-4 py-2"
-              placeholder="输入消息或点击快捷操作..."
-              value={inputText}
-              onInput={e => setInputText(e.detail.value)}
-              onConfirm={sendMessage}
-            />
+          <Input
+            className="flex-1 bg-[#F5F5F5] rounded-full border-none px-4 py-2"
+            placeholder="输入消息或点击快捷操作..."
+            value={inputText}
+            onInput={e => setInputText(e.detail.value)}
+            onConfirm={sendMessage}
+          />
 
           <View
             style={{
