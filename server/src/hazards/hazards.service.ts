@@ -29,15 +29,24 @@ export class HazardsService {
     return data;
   }
 
-  // 详情查询（需要验证用户权限）
-  async detail(id: number, userId?: string) {
+  // 详情查询（需要验证用户权限）- 支持数字ID或编号（如HZ-15）
+  async detail(idOrCode: string | number, userId?: string) {
     const client = getSupabaseClient();
     
-    const { data: hazard, error: hazardError } = await client
-      .from('hazards')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
+    // 判断是编号还是数字ID
+    const isCode = typeof idOrCode === 'string' && idOrCode.startsWith('HZ-');
+    
+    let query = client.from('hazards').select('*');
+    
+    if (isCode) {
+      // 编号查询
+      query = query.eq('hazard_code', idOrCode);
+    } else {
+      // 数字ID查询
+      query = query.eq('id', Number(idOrCode));
+    }
+    
+    const { data: hazard, error: hazardError } = await query.maybeSingle();
 
     if (hazardError) {
       console.error('Get hazard error:', hazardError);
@@ -53,7 +62,7 @@ export class HazardsService {
     const { data: rectifications, error: rectError } = await client
       .from('rectifications')
       .select('*')
-      .eq('hazard_id', id)
+      .eq('hazard_id', hazard?.id)
       .order('created_at', { ascending: false });
 
     if (rectError) {
@@ -146,5 +155,49 @@ export class HazardsService {
       throw new Error(error.message);
     }
     return data?.[0];
+  }
+
+  // 统计数据（严格按用户隔离）
+  async getStatistics(userId: string, startDate?: string, endDate?: string) {
+    const client = getSupabaseClient();
+    
+    let query = client
+      .from('hazards')
+      .select('id, type, level, status')
+      .eq('user_id', userId);
+    
+    // 时间筛选
+    if (startDate) {
+      query = query.gte('created_at', startDate);
+    }
+    if (endDate) {
+      query = query.lte('created_at', endDate);
+    }
+    
+    const { data, error } = await query;
+    
+    if (error) {
+      console.error('Get statistics error:', error);
+      throw new Error(error.message);
+    }
+    
+    const total = data?.length || 0;
+    const rectified = data?.filter(h => h.status === '已整改').length || 0;
+    const pending = total - rectified;
+    const rectificationRate = total > 0 ? Math.round(rectified / total * 100) : 0;
+    
+    // 类型分布
+    const typeDistribution: Record<string, number> = {};
+    data?.forEach(h => {
+      typeDistribution[h.type] = (typeDistribution[h.type] || 0) + 1;
+    });
+    
+    return {
+      total,
+      rectified,
+      pending,
+      rectificationRate,
+      typeDistribution,
+    };
   }
 }

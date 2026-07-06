@@ -235,7 +235,11 @@ export class ChatService {
     }
 
     // ===== 整改意图 =====
-    if (lowerMessage.includes('整改') && (lowerMessage.includes('完成') || lowerMessage.includes('了') || lowerMessage.includes('已'))) {
+    // 支持：整改了、已整改、整改HZ-XX、整改全部
+    const hasRectifyKeyword = lowerMessage.includes('整改');
+    const hasAction = lowerMessage.includes('完成') || lowerMessage.includes('了') || lowerMessage.includes('已') || lowerMessage.includes('全部');
+    const hasHazardId = /整改\s*(hz|HZ)?-?\d+/i.test(message) || /hz-?\d+/i.test(message);
+    if (hasRectifyKeyword && (hasAction || hasHazardId)) {
       return 'rectification';
     }
 
@@ -431,6 +435,7 @@ export class ChatService {
   // 处理整改（单条直接更新，多条让用户选）
   private async handleRectification(userId: string, message: string, slotState: SlotState): Promise<string> {
     const supabase = getSupabaseClient();
+    const lowerMessage = message.toLowerCase();
 
     // 查询待整改隐患
     const { data: pendingHazards } = await supabase
@@ -455,6 +460,36 @@ export class ChatService {
         .eq('id', hazard.id)
         .eq('user_id', userId);
       return `✅ HZ-${hazard.id} 已更新为已整改`;
+    }
+
+    // 检查是否指定了编号（如"整改HZ-18"）
+    const hazardIdMatch = message.match(/(?:hz|HZ)?-?(\d+)/i);
+    if (hazardIdMatch) {
+      const targetId = parseInt(hazardIdMatch[1]);
+      const targetHazard = pendingHazards?.find(h => h.id === targetId);
+      if (targetHazard) {
+        await supabase
+          .from('hazards')
+          .update({ status: '已整改' })
+          .eq('id', targetId)
+          .eq('user_id', userId);
+        return `✅ HZ-${targetId} 已更新为已整改`;
+      } else {
+        return `HZ-${targetId} 不在待整改列表中，请检查编号。`;
+      }
+    }
+
+    // 检查是否全部整改
+    if (lowerMessage.includes('全部')) {
+      const ids = pendingHazards?.map(h => h.id) || [];
+      for (const id of ids) {
+        await supabase
+          .from('hazards')
+          .update({ status: '已整改' })
+          .eq('id', id)
+          .eq('user_id', userId);
+      }
+      return `✅ 已全部整改完成，共${count}条隐患`;
     }
 
     // 多条待整改，列出编号让用户选

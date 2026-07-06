@@ -5,6 +5,13 @@ import { HazardsService } from './hazards.service';
 export class HazardsController {
   constructor(private readonly hazardsService: HazardsService) {}
 
+  // 统计接口 - 必须放在 :id 前面
+  @Get('statistics')
+  async statistics(@Query('userId') userId: string, @Query('startDate') startDate?: string, @Query('endDate') endDate?: string) {
+    const result = await this.hazardsService.getStatistics(userId, startDate, endDate);
+    return { code: 200, msg: '查询成功', data: result };
+  }
+
   @Get()
   async list(@Query('status') status?: string, @Query('user_id') userId?: string) {
     const result = await this.hazardsService.list(status, userId);
@@ -13,17 +20,18 @@ export class HazardsController {
 
   @Get(':id')
   async detail(@Param('id') id: string) {
-    const result = await this.hazardsService.detail(Number(id));
+    const result = await this.hazardsService.detail(id);
     return { code: 200, msg: '查询成功', data: result };
   }
 
   @Post()
   async create(@Body() body: {
+    source: string;
+    inspection_date: string;
+    description: string;
     type: string;
     level: string;
     location: string;
-    description: string;
-    deadline?: string;
     user_id: string;
   }) {
     const result = await this.hazardsService.create(body);
