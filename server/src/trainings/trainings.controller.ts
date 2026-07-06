@@ -6,8 +6,9 @@ export class TrainingsController {
   constructor(private readonly trainingsService: TrainingsService) {}
 
   @Get()
-  async list(@Query('user_id') userId?: string) {
-    const result = await this.trainingsService.list(userId);
+  async list(@Query('userId') userId?: string, @Query('user_id') user_id?: string) {
+    const effectiveUserId = userId || user_id;
+    const result = await this.trainingsService.list(effectiveUserId);
     return { code: 200, msg: '查询成功', data: result };
   }
 

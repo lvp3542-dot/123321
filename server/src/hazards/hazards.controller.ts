@@ -13,8 +13,10 @@ export class HazardsController {
   }
 
   @Get()
-  async list(@Query('status') status?: string, @Query('user_id') userId?: string) {
-    const result = await this.hazardsService.list(status, userId);
+  async list(@Query('status') status?: string, @Query('userId') userId?: string, @Query('user_id') user_id?: string) {
+    // 支持两种参数名：userId 和 user_id
+    const effectiveUserId = userId || user_id;
+    const result = await this.hazardsService.list(status, effectiveUserId);
     return { code: 200, msg: '查询成功', data: result };
   }
 

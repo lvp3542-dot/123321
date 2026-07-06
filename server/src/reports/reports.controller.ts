@@ -7,14 +7,16 @@ export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
   @Get()
-  async list(@Query('user_id') userId?: string) {
-    const result = await this.reportsService.list(userId);
+  async list(@Query('userId') userId?: string, @Query('user_id') user_id?: string) {
+    const effectiveUserId = userId || user_id;
+    const result = await this.reportsService.list(effectiveUserId);
     return { code: 200, msg: '查询成功', data: result };
   }
 
   @Get('statistics')
-  async statistics(@Query('user_id') userId?: string) {
-    const result = await this.reportsService.statistics(userId);
+  async statistics(@Query('userId') userId?: string, @Query('user_id') user_id?: string) {
+    const effectiveUserId = userId || user_id;
+    const result = await this.reportsService.statistics(effectiveUserId);
     return { code: 200, msg: '查询成功', data: result };
   }
 

@@ -6,10 +6,11 @@ export class RectificationsController {
   constructor(private readonly rectificationsService: RectificationsService) {}
 
   @Get()
-  async list(@Query('hazard_id') hazardId?: string, @Query('user_id') userId?: string) {
+  async list(@Query('hazard_id') hazardId?: string, @Query('userId') userId?: string, @Query('user_id') user_id?: string) {
+    const effectiveUserId = userId || user_id;
     const result = await this.rectificationsService.list(
       hazardId ? Number(hazardId) : undefined,
-      userId
+      effectiveUserId
     );
     return { code: 200, msg: '查询成功', data: result };
   }
