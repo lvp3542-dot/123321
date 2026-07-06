@@ -99,13 +99,13 @@ export class KnowledgeController {
         }
         return {
           id: f.id.toString(),
-          filename: f.file_name,
-          fileType: f.file_type,
+          file_name: f.file_name,
+          file_type: f.file_type,
           category: f.category,
-          createdAt: f.created_at?.split('T')[0] || '',
-          fileUrl: fileUrl,
-          content: f.description || '', // 返回解析后的内容
-          isAdminOnly: f.category === '法律法规' || f.category === '判定标准' || f.category === '模板'
+          created_at: f.created_at?.split('T')[0] || '',
+          file_url: fileUrl,
+          description: f.description || '', // 返回解析后的内容
+          is_admin_only: f.category === '法律法规' || f.category === '判定标准' || f.category === '模板'
         };
       }));
       return { code: 200, msg: 'success', data: formattedFiles };

@@ -223,7 +223,14 @@ export class ChatService {
   private recognizeIntent(message: string, slotState: SlotState): IntentType {
     const lowerMessage = message.toLowerCase();
 
-    // ===== 查询意图（最高优先级） =====
+    // ===== 法规咨询（最高优先级，调知识库）=====
+    // 用户问"算不算重大隐患"、"是不是违规"等判定类问题
+    const lawKeywords = ['法规', '法律', '标准', '判定', '处罚', '违法', '重大隐患判定', '怎么整改', '规定', '条例', '安全生产法', '煤矿安全规程', '规程', '依据', '条款', '算不算', '是不是', '认定', '属于', '构成'];
+    for (const kw of lawKeywords) {
+      if (lowerMessage.includes(kw)) return 'knowledge_query';
+    }
+
+    // ===== 查询意图（次高优先级） =====
     const queryKeywords = ['多少', '几个', '怎么样', '看看', '查一下', '统计', '还有', '都有什么', '列出', '显示', '整改率', '隐患数', '培训了'];
     for (const kw of queryKeywords) {
       if (lowerMessage.includes(kw)) return 'query';
@@ -250,9 +257,7 @@ export class ChatService {
     const hasSource = sourceKeywords.some(kw => lowerMessage.includes(kw));
     const hasHazard = hazardKeywords.some(kw => lowerMessage.includes(kw));
     if (hasSource && hasHazard) return 'hazard_record';
-    if (lowerMessage.includes('隐患') && !lowerMessage.includes('查询') && !lowerMessage.includes('查看')) return 'hazard_record';
-
-    // ===== 培训录入 =====
+    if (lowerMessage.includes('隐患') && !lowerMessage.includes('查询') && !lowerMessage.includes('查看') && !lowerMessage.includes('规定') && !lowerMessage.includes('条例')) return 'hazard_record';
     if (lowerMessage.includes('培训') && !lowerMessage.includes('查询') && !lowerMessage.includes('查看') && !lowerMessage.includes('几次')) {
       return 'training_record';
     }
@@ -270,12 +275,6 @@ export class ChatService {
     // ===== 批量导入 =====
     if (lowerMessage.includes('批量') && lowerMessage.includes('导入')) {
       return 'batch_import';
-    }
-
-    // ===== 法规咨询（调知识库） =====
-    const lawKeywords = ['法规', '法律', '标准', '判定', '处罚', '违法', '重大隐患判定', '怎么整改'];
-    for (const kw of lawKeywords) {
-      if (lowerMessage.includes(kw)) return 'knowledge_query';
     }
 
     // ===== 保持当前意图 =====
@@ -318,16 +317,22 @@ export class ChatService {
     };
 
     const timeRange = parseTimeRange(lowerMessage);
-    const startDate = timeRange.start.toISOString().split('T')[0];
-    const endDate = timeRange.end.toISOString().split('T')[0];
-
-    // 查询隐患（严格按用户隔离）
+    
+    // 只有明确提到时间范围才过滤时间，否则查询全部数据
     let hazardQuery = supabase
       .from('hazards')
       .select('id, type, level, location, description, source, status, created_at')
-      .eq('user_id', userId)
-      .gte('created_at', startDate)
-      .lte('created_at', endDate + 'T23:59:59');
+      .eq('user_id', userId);
+    
+    // 只有用户明确提到时间才过滤
+    const hasTimeFilter = lowerMessage.includes('本周') || lowerMessage.includes('本月') || 
+                          lowerMessage.includes('上周') || lowerMessage.includes('上月') ||
+                          lowerMessage.includes('今年') || lowerMessage.includes('本月');
+    if (hasTimeFilter) {
+      const startDate = timeRange.start.toISOString().split('T')[0];
+      const endDate = timeRange.end.toISOString().split('T')[0];
+      hazardQuery = hazardQuery.gte('created_at', startDate).lte('created_at', endDate + 'T23:59:59');
+    }
 
     // 按类型筛选
     if (lowerMessage.includes('顶板')) hazardQuery = hazardQuery.eq('type', '顶板');
@@ -351,13 +356,11 @@ export class ChatService {
 
     const { data: hazards } = await hazardQuery.order('created_at', { ascending: false });
 
-    // 查询培训
+    // 查询培训（不受时间限制，查询全部）
     let trainingQuery = supabase
       .from('trainings')
       .select('id, content, participants, training_date')
-      .eq('user_id', userId)
-      .gte('training_date', startDate)
-      .lte('training_date', endDate);
+      .eq('user_id', userId);
 
     const { data: trainings } = await trainingQuery.order('training_date', { ascending: false });
 
