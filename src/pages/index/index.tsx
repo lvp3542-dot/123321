@@ -37,9 +37,20 @@ export default function Index() {
 
   useEffect(() => {
     const storedUserId = Taro.getStorageSync('userId')
-    if (storedUserId) {
+    // 验证 userId 是否为有效的 UUID 格式
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    if (storedUserId && uuidRegex.test(storedUserId)) {
       setUserId(storedUserId)
       fetchBalance(storedUserId)
+    } else if (storedUserId) {
+      // userId 格式不正确，清除旧数据并跳转到登录页
+      console.warn('userId 格式不正确，需要重新登录')
+      Taro.removeStorageSync('userId')
+      Taro.removeStorageSync('userInfo')
+      Taro.showToast({ title: '请重新登录', icon: 'none', duration: 2000 })
+      setTimeout(() => {
+        Taro.redirectTo({ url: '/pages/login/index' })
+      }, 2000)
     }
   }, [])
 
