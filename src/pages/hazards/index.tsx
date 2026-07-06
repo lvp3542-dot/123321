@@ -3,27 +3,28 @@ import Taro from '@tarojs/taro'
 import { useEffect, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { TriangleAlert, Plus, MapPin, Clock, ChevronRight } from 'lucide-react-taro'
+import { TriangleAlert, MapPin, ChevronRight } from 'lucide-react-taro'
 import { Network } from '@/network'
 
-// 隐患数据类型
+// 隐患数据类型 - 只保留必要字段
 interface Hazard {
   id: number
-  type: string
-  level: string
-  location: string
-  description: string
-  status: string
-  deadline: string
+  hazard_no: string      // 编号
+  source: string         // 检查来源
+  type: string           // 隐患类型（系统自动判断）
+  level: string          // 隐患等级（系统自动判断）
+  location: string       // 隐患位置（系统自动判断）
+  description: string    // 隐患描述
+  status: string         // 整改状态：待整改 / 已整改
+  inspection_date: string // 检查时间
   created_at: string
 }
 
 export default function HazardsList() {
   const [hazards, setHazards] = useState<Hazard[]>([])
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState('未整改')
+  const [activeTab, setActiveTab] = useState('待整改')
 
   useEffect(() => {
     fetchHazards()
@@ -32,10 +33,15 @@ export default function HazardsList() {
   const fetchHazards = async () => {
     setLoading(true)
     try {
+      const userId = Taro.getStorageSync('userId')
+      if (!userId) {
+        Taro.showToast({ title: '请先登录', icon: 'none' })
+        return
+      }
       const res = await Network.request({
         url: '/api/hazards',
         method: 'GET',
-        data: { status: activeTab }
+        data: { userId, status: activeTab }
       })
       console.log('Hazards response:', res.data)
       if (res.data?.code === 200 && res.data?.data) {
@@ -48,76 +54,39 @@ export default function HazardsList() {
     }
   }
 
-  const handleAdd = () => {
-    Taro.navigateTo({ url: '/pages/hazards/add/index' })
-  }
-
   const handleDetail = (id: number) => {
     Taro.navigateTo({ url: `/pages/hazards/detail/index?id=${id}` })
   }
 
   const getLevelColor = (level: string) => {
     switch (level) {
-      case '重大隐患':
-      case 'high': return 'bg-red-100 text-red-600'
-      case '一般隐患':
-      case 'medium': return 'bg-orange-100 text-orange-600'
-      case 'low': return 'bg-yellow-100 text-yellow-600'
+      case '重大隐患': return 'bg-red-100 text-red-600'
+      case '一般隐患': return 'bg-orange-100 text-orange-600'
       default: return 'bg-gray-100 text-gray-600'
     }
   }
 
-  const getLevelText = (level: string) => {
-    switch (level) {
-      case '重大隐患':
-      case 'high': return '重大隐患'
-      case '一般隐患':
-      case 'medium': return '一般隐患'
-      case 'low': return '低风险'
-      default: return level
-    }
-  }
-
+  // 状态只显示两种：待整改 / 已整改
   const getStatusBadge = (status: string) => {
-    switch (status) {
-      case '未整改':
-      case 'pending':
-        return <Badge variant="destructive"><Text>未整改</Text></Badge>
-      case '整改中':
-      case 'rectifying':
-        return <Badge variant="default"><Text>整改中</Text></Badge>
-      case '已整改':
-      case 'completed':
-        return <Badge variant="secondary"><Text>已整改</Text></Badge>
-      case 'verified':
-        return <Badge variant="outline"><Text>已验证</Text></Badge>
-      default:
-        return <Badge><Text>{status}</Text></Badge>
+    if (status === '已整改' || status === 'completed') {
+      return <Badge variant="secondary"><Text>已整改</Text></Badge>
     }
+    return <Badge variant="destructive"><Text>待整改</Text></Badge>
   }
 
   return (
     <View className="flex flex-col h-full bg-gray-50">
-      {/* 顶部操作栏 */}
+      {/* 顶部标题 */}
       <View className="bg-white px-4 py-3 flex flex-row items-center justify-between border-b border-gray-200">
-        <Text className="block text-base font-semibold">隐患管理</Text>
-        <Button size="sm" onClick={handleAdd}>
-          <View className="flex flex-row items-center">
-            <Plus size={16} color="#ffffff" className="mr-1" />
-            <Text className="text-white text-sm">新增</Text>
-          </View>
-        </Button>
+        <Text className="block text-base font-semibold">隐患台账</Text>
       </View>
 
-      {/* 状态筛选 */}
+      {/* 状态筛选 - 只有两种状态 */}
       <View className="bg-white px-4 py-2">
         <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val)}>
           <TabsList className="w-full">
-            <TabsTrigger value="未整改" className="flex-1">
-              <Text>未整改</Text>
-            </TabsTrigger>
-            <TabsTrigger value="整改中" className="flex-1">
-              <Text>整改中</Text>
+            <TabsTrigger value="待整改" className="flex-1">
+              <Text>待整改</Text>
             </TabsTrigger>
             <TabsTrigger value="已整改" className="flex-1">
               <Text>已整改</Text>
@@ -144,23 +113,27 @@ export default function HazardsList() {
                 <CardContent className="py-3">
                   <View className="flex flex-row justify-between items-start">
                     <View className="flex flex-col gap-1 flex-1">
+                      {/* 编号和状态 */}
                       <View className="flex flex-row items-center gap-2">
-                        <Badge className={getLevelColor(hazard.level)}>
-                          <Text className="text-xs">{getLevelText(hazard.level)}</Text>
-                        </Badge>
+                        <Text className="block text-gray-600 text-xs">{hazard.hazard_no}</Text>
                         {getStatusBadge(hazard.status)}
                       </View>
-                      <Text className="block text-gray-800 text-sm font-medium">{hazard.type}</Text>
+                      {/* 类型 + 等级 */}
+                      <View className="flex flex-row items-center gap-2">
+                        <Badge className={getLevelColor(hazard.level)}>
+                          <Text className="text-xs">{hazard.level}</Text>
+                        </Badge>
+                        <Text className="block text-gray-800 text-sm">{hazard.type}</Text>
+                      </View>
+                      {/* 位置 */}
                       <View className="flex flex-row items-center text-gray-500">
                         <MapPin size={14} color="#999999" className="mr-1" />
-                        <Text className="text-xs">{hazard.location}</Text>
+                        <Text className="text-xs">{hazard.location || '未知位置'}</Text>
                       </View>
-                      {hazard.deadline && (
-                        <View className="flex flex-row items-center text-gray-500">
-                          <Clock size={14} color="#999999" className="mr-1" />
-                          <Text className="text-xs">截止: {hazard.deadline}</Text>
-                        </View>
-                      )}
+                      {/* 来源 + 时间 */}
+                      <View className="flex flex-row items-center text-gray-500 mt-1">
+                        <Text className="text-xs">{hazard.source} | {hazard.inspection_date?.substring(0, 10) || hazard.created_at?.substring(0, 10)}</Text>
+                      </View>
                     </View>
                     <ChevronRight size={20} color="#999999" />
                   </View>

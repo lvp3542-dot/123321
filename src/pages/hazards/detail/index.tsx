@@ -2,33 +2,25 @@ import { View, Text } from '@tarojs/components'
 import Taro from '@tarojs/taro'
 import { useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { MapPin, Calendar, FileText, Pen } from 'lucide-react-taro'
+import { MapPin, Calendar, FileText } from 'lucide-react-taro'
 import { Network } from '@/network'
 
 interface Hazard {
   id: number
-  type: string
-  level: string
-  location: string
-  description: string
-  status: string
-  deadline: string
-  created_at: string
-}
-
-interface Rectification {
-  id: number
-  measure: string
-  progress: number
-  status: string
+  hazard_no: string      // 编号
+  source: string         // 检查来源
+  type: string           // 隐患类型
+  level: string          // 隐患等级
+  location: string       // 隐患位置
+  description: string    // 隐患描述
+  status: string         // 整改状态：待整改 / 已整改
+  inspection_date: string // 检查时间
   created_at: string
 }
 
 export default function HazardDetail() {
   const [hazard, setHazard] = useState<Hazard | null>(null)
-  const [rectifications, setRectifications] = useState<Rectification[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -46,8 +38,7 @@ export default function HazardDetail() {
       })
       console.log('Hazard detail response:', res.data)
       if (res.data?.code === 200 && res.data?.data) {
-        setHazard(res.data.data.hazard)
-        setRectifications(res.data.data.rectifications || [])
+        setHazard(res.data.data.hazard || res.data.data)
       }
     } catch (err) {
       console.error('Fetch detail failed:', err)
@@ -56,36 +47,23 @@ export default function HazardDetail() {
     }
   }
 
-  const handleRectify = () => {
-    Taro.navigateTo({ url: `/pages/hazards/rectify/index?id=${hazard?.id}` })
-  }
-
   const getLevelBadge = (level: string) => {
     switch (level) {
-      case 'high':
-        return <Badge variant="destructive"><Text>高风险</Text></Badge>
-      case 'medium':
-        return <Badge variant="default"><Text>中风险</Text></Badge>
-      case 'low':
-        return <Badge variant="outline"><Text>低风险</Text></Badge>
+      case '重大隐患':
+        return <Badge variant="destructive"><Text>重大隐患</Text></Badge>
+      case '一般隐患':
+        return <Badge variant="default"><Text>一般隐患</Text></Badge>
       default:
         return <Badge><Text>{level}</Text></Badge>
     }
   }
 
+  // 状态只显示两种：待整改 / 已整改
   const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'pending':
-        return <Badge variant="destructive"><Text>待处理</Text></Badge>
-      case 'rectifying':
-        return <Badge variant="default"><Text>整改中</Text></Badge>
-      case 'completed':
-        return <Badge variant="secondary"><Text>已完成</Text></Badge>
-      case 'verified':
-        return <Badge variant="outline"><Text>已验证</Text></Badge>
-      default:
-        return <Badge><Text>{status}</Text></Badge>
+    if (status === '已整改' || status === 'completed') {
+      return <Badge variant="secondary"><Text>已整改</Text></Badge>
     }
+    return <Badge variant="destructive"><Text>待整改</Text></Badge>
   }
 
   if (loading) {
@@ -112,35 +90,39 @@ export default function HazardDetail() {
           <CardHeader>
             <CardTitle>
               <View className="flex flex-row items-center justify-between">
-                <Text>隐患详情</Text>
+                <View className="flex flex-row items-center gap-2">
+                  <Text className="text-gray-600">{hazard.hazard_no}</Text>
+                  {getStatusBadge(hazard.status)}
+                </View>
                 <View className="flex flex-row gap-2">
                   {getLevelBadge(hazard.level)}
-                  {getStatusBadge(hazard.status)}
                 </View>
               </View>
             </CardTitle>
           </CardHeader>
           <CardContent>
             <View className="flex flex-col gap-3">
+              {/* 隐患类型 */}
               <Text className="block text-gray-800 text-base font-medium">{hazard.type}</Text>
               
+              {/* 检查来源 */}
               <View className="flex flex-row items-center text-gray-600">
-                <MapPin size={16} color="#666666" className="mr-2" />
-                <Text>发现地点：{hazard.location}</Text>
+                <Text>检查来源：{hazard.source || '未填写'}</Text>
               </View>
 
+              {/* 检查时间 */}
               <View className="flex flex-row items-center text-gray-600">
                 <Calendar size={16} color="#666666" className="mr-2" />
-                <Text>发现时间：{hazard.created_at?.substring(0, 10)}</Text>
+                <Text>检查时间：{hazard.inspection_date?.substring(0, 10) || '未填写'}</Text>
               </View>
 
-              {hazard.deadline && (
-                <View className="flex flex-row items-center text-gray-600">
-                  <Calendar size={16} color="#666666" className="mr-2" />
-                  <Text>整改期限：{hazard.deadline}</Text>
-                </View>
-              )}
+              {/* 隐患位置 */}
+              <View className="flex flex-row items-center text-gray-600">
+                <MapPin size={16} color="#666666" className="mr-2" />
+                <Text>发现地点：{hazard.location || '未知'}</Text>
+              </View>
 
+              {/* 隐患描述 */}
               <View className="bg-gray-50 rounded-lg p-3 mt-2">
                 <View className="flex flex-row items-center mb-2">
                   <FileText size={16} color="#666666" className="mr-2" />
@@ -153,47 +135,12 @@ export default function HazardDetail() {
         </Card>
       </View>
 
-      {/* 整改记录 */}
+      {/* 说明：整改通过AI对话完成 */}
       <View className="px-4 py-2">
-        <Text className="block text-gray-700 text-sm font-semibold">整改记录</Text>
-      </View>
-      <View className="px-4 pb-4">
-        {rectifications.length === 0 ? (
-          <Card>
-            <CardContent className="flex flex-col items-center py-4">
-              <Text className="block text-gray-500 text-sm">暂无整改记录</Text>
-            </CardContent>
-          </Card>
-        ) : (
-          <View className="flex flex-col gap-2">
-            {rectifications.map((rect) => (
-              <Card key={rect.id}>
-                <CardContent className="py-3">
-                  <View className="flex flex-row justify-between items-start">
-                    <View className="flex flex-col gap-1 flex-1">
-                      <Text className="block text-gray-800 text-sm">{rect.measure}</Text>
-                      <Text className="block text-gray-500 text-xs">进度：{rect.progress}%</Text>
-                    </View>
-                    <Badge variant={rect.status === 'completed' ? 'secondary' : 'default'}>
-                      <Text>{rect.status === 'completed' ? '已完成' : '进行中'}</Text>
-                    </Badge>
-                  </View>
-                </CardContent>
-              </Card>
-            ))}
-          </View>
-        )}
-      </View>
-
-      {/* 操作按钮 */}
-      {hazard.status !== 'verified' && (
-        <View className="px-4 py-4">
-          <Button className="w-full bg-[#1E3A5F]" onClick={handleRectify}>
-            <Pen size={18} color="#ffffff" className="mr-2" />
-            <Text className="text-white">开始整改</Text>
-          </Button>
+        <View className="bg-blue-50 rounded-lg p-3">
+          <Text className="block text-blue-600 text-sm">提示：在首页对话中说&ldquo;整改了&rdquo;即可更新整改状态</Text>
         </View>
-      )}
+      </View>
     </View>
   )
 }
