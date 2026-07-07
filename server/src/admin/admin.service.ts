@@ -9,10 +9,11 @@ export class AdminService {
 
   constructor(private configService: ConfigService) {}
 
-  // 获取所有用户列表
+  // 获取所有用户列表（修复N+1问题：一次性查询所有用户积分）
   async getAllUsers(page = 1, limit = 20) {
     const offset = (page - 1) * limit;
     
+    // 1. 查询用户列表
     const { data, error, count } = await this.supabase
       .from('profiles')
       .select('id, nick_name, avatar_url, is_admin, created_at', { count: 'exact' })
@@ -21,21 +22,23 @@ export class AdminService {
 
     if (error) throw error;
     
-    // 获取每个用户的积分余额
-    const usersWithCredits = await Promise.all(
-      (data || []).map(async (user) => {
-        const { data: creditData } = await this.supabase
-          .from('user_credits')
-          .select('balance')
-          .eq('user_id', user.id)
-          .single();
-        
-        return {
-          ...user,
-          balance: creditData?.balance || 0
-        };
-      })
+    // 2. 一次性批量查询所有用户积分（避免N+1）
+    const userIds = (data || []).map(u => u.id);
+    const { data: creditsData } = await this.supabase
+      .from('user_credits')
+      .select('user_id, balance')
+      .in('user_id', userIds);
+    
+    // 3. 构建积分映射表
+    const creditMap = new Map(
+      (creditsData || []).map(c => [c.user_id, c.balance])
     );
+    
+    // 4. 合并数据（内存操作，无额外查询）
+    const usersWithCredits = (data || []).map(user => ({
+      ...user,
+      balance: creditMap.get(user.id) || 0
+    }));
 
     return {
       users: usersWithCredits,

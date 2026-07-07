@@ -54,6 +54,114 @@ export class RateLimitGuard implements CanActivate {
   }
 }
 
+// AI接口严格限流守卫 - chat接口成本高，需要更严格限制
+@Injectable()
+export class AIRateLimitGuard implements CanActivate {
+  private requestCounts = new Map<string, { count: number; lastRequest: Date }>();
+  private readonly maxRequestsPerMinute = 5; // AI接口每分钟最多5次（成本高）
+  private readonly windowMs = 60 * 1000; // 1分钟窗口
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest();
+    const userId = request.query.userId || request.body?.userId;
+    
+    if (!userId) {
+      return true; // 没有用户ID，跳过频率限制
+    }
+
+    const key = `ai:${userId}`;
+    const now = new Date();
+    const record = this.requestCounts.get(key);
+
+    if (record) {
+      const elapsed = now.getTime() - record.lastRequest.getTime();
+      
+      if (elapsed < this.windowMs) {
+        if (record.count >= this.maxRequestsPerMinute) {
+          console.warn(`AI频率限制触发: 用户 ${userId} 超过限制`);
+          throw new HttpException(
+            {
+              code: 429,
+              msg: 'AI对话请求过于频繁，请等待1分钟后再试',
+              data: { retryAfter: Math.ceil((this.windowMs - elapsed) / 1000) },
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+        record.count++;
+      } else {
+        this.requestCounts.set(key, { count: 1, lastRequest: now });
+      }
+    } else {
+      this.requestCounts.set(key, { count: 1, lastRequest: now });
+    }
+
+    return true;
+  }
+}
+
+// 文件上传限流守卫 - 防止恶意上传
+@Injectable()
+export class UploadRateLimitGuard implements CanActivate {
+  private uploadCounts = new Map<string, { count: number; lastUpload: Date; totalSize: number }>();
+  private readonly maxUploadsPerHour = 20; // 每小时最多20次上传
+  private readonly maxTotalSizePerHour = 100 * 1024 * 1024; // 每小时最多100MB
+  private readonly windowMs = 60 * 60 * 1000; // 1小时窗口
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest();
+    const userId = request.query.userId || request.body?.userId;
+    
+    if (!userId) {
+      return true;
+    }
+
+    const key = `upload:${userId}`;
+    const now = new Date();
+    const record = this.uploadCounts.get(key);
+    const fileSize = request.file?.size || 0;
+
+    if (record) {
+      const elapsed = now.getTime() - record.lastUpload.getTime();
+      
+      if (elapsed < this.windowMs) {
+        if (record.count >= this.maxUploadsPerHour) {
+          console.warn(`上传频率限制触发: 用户 ${userId} 上传次数超限`);
+          throw new HttpException(
+            {
+              code: 429,
+              msg: `上传次数超限，每小时最多${this.maxUploadsPerHour}次，请稍后再试`,
+              data: null,
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+        
+        if (record.totalSize + fileSize > this.maxTotalSizePerHour) {
+          console.warn(`上传大小限制触发: 用户 ${userId} 上传大小超限`);
+          throw new HttpException(
+            {
+              code: 429,
+              msg: `上传文件总大小超限，每小时最多100MB`,
+              data: null,
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+        
+        record.count++;
+        record.totalSize += fileSize;
+      } else {
+        this.uploadCounts.set(key, { count: 1, lastUpload: now, totalSize: fileSize });
+      }
+    } else {
+      this.uploadCounts.set(key, { count: 1, lastUpload: now, totalSize: fileSize });
+    }
+
+    return true;
+  }
+}
+
 // 数据隔离守卫 - 用户只能访问自己企业/矿的数据
 @Injectable()
 export class DataIsolationGuard implements CanActivate {

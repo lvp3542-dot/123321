@@ -1,12 +1,23 @@
 import { Injectable } from '@nestjs/common';
 import { getSupabaseClient } from '../storage/supabase-client';
+import { CacheService } from '@/cache/cache.service';
 
 @Injectable()
 export class CreditsService {
   private supabase = getSupabaseClient();
 
-  // 获取用户积分余额
+  constructor(private cacheService: CacheService) {}
+
+  // 获取用户积分余额（加缓存）
   async getBalance(userId: string) {
+    // 1. 先查缓存
+    const cacheKey = `balance:${userId}`;
+    const cached = this.cacheService.get<{ balance: number }>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    // 2. 缓存不存在，查数据库
     const { data, error } = await this.supabase
       .from('user_credits')
       .select('balance')
@@ -16,11 +27,18 @@ export class CreditsService {
     if (error && error.code === 'PGRST116') {
       // 用户不存在积分记录，创建并赠送500积分
       await this.giftNewUser(userId);
-      return { balance: 500 };
+      const result = { balance: 500 };
+      // 缓存结果
+      this.cacheService.set(cacheKey, result);
+      return result;
     }
 
     if (error) throw error;
-    return { balance: data?.balance || 0 };
+    
+    const result = { balance: data?.balance || 0 };
+    // 3. 缓存结果（1分钟有效期）
+    this.cacheService.set(cacheKey, result);
+    return result;
   }
 
   // 获取积分消耗明细
@@ -127,6 +145,9 @@ export class CreditsService {
 
     if (logError) throw logError;
 
+    // 5. 清除缓存（确保下次查询获取最新数据）
+    this.cacheService.delete(`balance:${userId}`);
+
     return { 
       success: true, 
       balance: balance.balance + packageData.credits,
@@ -173,17 +194,24 @@ export class CreditsService {
     return { success: true, balance: 500 };
   }
 
-  // 消耗积分
+  // 消耗积分（扣除后清除缓存）
   async consume(userId: string, amount: number, description: string, operationType?: string) {
-    // 1. 获取当前余额
-    const balance = await this.getBalance(userId);
+    // 1. 获取当前余额（不走缓存，确保数据准确）
+    const { data, error: balanceError } = await this.supabase
+      .from('user_credits')
+      .select('balance')
+      .eq('user_id', userId)
+      .single();
+    
+    if (balanceError && balanceError.code !== 'PGRST116') throw balanceError;
+    const currentBalance = data?.balance || 0;
     
     // 2. 检查余额是否足够
-    if (balance.balance < amount) {
+    if (currentBalance < amount) {
       return { 
         success: false, 
         message: '积分余额不足，请充值后继续使用',
-        balance: balance.balance 
+        balance: currentBalance 
       };
     }
     
@@ -191,14 +219,17 @@ export class CreditsService {
     const { error: updateError } = await this.supabase
       .from('user_credits')
       .update({ 
-        balance: balance.balance - amount, 
+        balance: currentBalance - amount, 
         updated_at: new Date().toISOString() 
       })
       .eq('user_id', userId);
     
     if (updateError) throw updateError;
     
-    // 4. 记录日志
+    // 4. 清除缓存（确保下次查询获取最新数据）
+    this.cacheService.delete(`balance:${userId}`);
+    
+    // 5. 记录日志
     const { error: logError } = await this.supabase
       .from('credit_logs')
       .insert({
@@ -212,7 +243,7 @@ export class CreditsService {
     
     return { 
       success: true, 
-      balance: balance.balance - amount,
+      balance: currentBalance - amount,
       consumed: amount
     };
   }

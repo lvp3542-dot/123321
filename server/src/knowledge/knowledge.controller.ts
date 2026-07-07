@@ -1,7 +1,8 @@
-import { Controller, Get, Post, Delete, Param, Body, UseInterceptors, UploadedFile, Query, Req } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Param, Body, UseInterceptors, UploadedFile, Query, Req, UseGuards } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { KnowledgeService } from './knowledge.service';
 import { AuthService } from '../auth/auth.service';
+import { UploadRateLimitGuard, RateLimitGuard } from '@/security/security.guard';
 import { S3Storage } from 'coze-coding-dev-sdk';
 import * as path from 'path';
 import * as iconv from 'iconv-lite';
@@ -83,6 +84,7 @@ export class KnowledgeController {
 
   // 获取所有知识库文件
   @Get('files')
+  @UseGuards(RateLimitGuard) // 普通限流
   async getAllFiles() {
     try {
       const files = await this.knowledgeService.getAllFiles();
@@ -115,8 +117,9 @@ export class KnowledgeController {
     }
   }
 
-  // 上传文件
+  // 上传文件 - 严格限流防止恶意上传
   @Post('upload')
+  @UseGuards(UploadRateLimitGuard) // 上传限流：每小时20次/100MB
   @UseInterceptors(FileInterceptor('file'))
   async uploadFile(
     @UploadedFile() file: Express.Multer.File,

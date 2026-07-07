@@ -15,9 +15,11 @@ import { ExemptionModule } from '@/exemption/exemption.module';
 import { SecurityModule } from '@/security/security.module';
 import { ProfilesModule } from '@/profiles/profiles.module';
 import { ImportModule } from '@/import/import.module';
+import { CacheModule } from '@/cache/cache.module';
 
 @Module({
   imports: [
+    CacheModule, // 全局缓存模块
     SecurityModule,
     ProfilesModule,
     ImportModule,
