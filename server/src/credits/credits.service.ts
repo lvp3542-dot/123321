@@ -41,17 +41,24 @@ export class CreditsService {
     return result;
   }
 
-  // 获取积分消耗明细
-  async getLogs(userId: string, limit = 20) {
-    const { data, error } = await this.supabase
+  // 获取积分消耗明细（分页）
+  async getLogs(userId: string, page: number = 1, limit: number = 20) {
+    const offset = (page - 1) * limit;
+    const { data, error, count } = await this.supabase
       .from('credit_logs')
-      .select('*')
+      .select('*', { count: 'exact' })
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
-      .limit(limit);
+      .range(offset, offset + limit - 1);
 
     if (error) throw error;
-    return data;
+    return {
+      items: data,
+      total: count || 0,
+      page,
+      limit,
+      hasMore: (count || 0) > offset + limit
+    };
   }
 
   // 获取充值套餐列表
