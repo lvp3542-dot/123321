@@ -43,6 +43,5 @@ pnpm-debug.log*
 .preview
 
 .cozeproj/reduction
-
-# CodeGraph index
+node-compile-cache/
 .codegraph
