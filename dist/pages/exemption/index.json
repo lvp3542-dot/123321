@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "免责声明",
+  "usingComponents": {
+    "comp": "../../comp"
+  }
+}

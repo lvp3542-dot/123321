@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "批量录入",
+  "usingComponents": {
+    "comp": "../../comp"
+  }
+}
