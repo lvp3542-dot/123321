@@ -1,6 +1,0 @@
-{
-  "navigationBarTitleText": "生成报告",
-  "usingComponents": {
-    "comp": "../../../comp"
-  }
-}
